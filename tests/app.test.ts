@@ -1,22 +1,28 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import express from 'express';
 import request from 'supertest';
-import Mail from 'nodemailer/lib/mailer';
 import * as argon2 from 'argon2';
-import { SignJWT } from 'jose';
+import { decodeJwt, SignJWT } from 'jose';
 
 process.env.DATABASE_URL ??= 'postgresql://test:test@localhost:5432/test';
-process.env.SMTP_USER = 'sender@example.com';
-process.env.SMTP_PASS = 'test-only-password';
-process.env.JWT_EMAIL_VERIFICATION_SECRET = 'email-verification-test-secret-longer-than-32-characters';
 process.env.JWT_ACCESS_SECRET = 'access-token-test-secret-longer-than-32-characters';
 process.env.JWT_REFRESH_SECRET = 'refresh-token-test-secret-longer-than-32-characters';
-process.env.PUBLIC_API_URL = 'http://localhost:3000';
+process.env.TRUSTED_ORIGINS = 'http://localhost:3000';
 
-const [{ app }, { prisma }] = await Promise.all([
+const trustedOrigin = 'http://localhost:3000';
+
+const [{ app }, { prisma }, { Prisma }] = await Promise.all([
   import('../src/app.js'),
   import('../src/prisma.js'),
+  import('../src/generated/prisma/client.js'),
 ]);
+
+function getSetCookies(headers: Record<string, string | string[] | undefined>): string[] {
+  const value = headers['set-cookie'];
+  if (!value) return [];
+  return Array.isArray(value) ? value : [value];
+}
 
 test('GET / returns the API status', async () => {
   const response = await request(app).get('/');
@@ -27,42 +33,42 @@ test('GET / returns the API status', async () => {
   });
 });
 
-test('GET /practice-users/abc returns 400 for an invalid ID', async () => {
-  const response = await request(app).get('/practice-users/abc');
+test('CSRF protection accepts safe methods and only trusted origins', async () => {
+  assert.equal((await request(app).get('/api/v1/users/me')).status, 401);
 
-  assert.equal(response.status, 400);
-  assert.deepEqual(response.body, {
-    message: 'Invalid ID',
-  });
+  const missingOrigin = await request(app).post('/api/v1/auth/logout');
+  assert.equal(missingOrigin.status, 403);
+  assert.deepEqual(missingOrigin.body, { message: 'Request origin is not allowed' });
+
+  const untrustedOrigin = await request(app)
+    .post('/api/v1/auth/logout')
+    .set('Origin', 'https://attacker.example');
+  assert.equal(untrustedOrigin.status, 403);
+
+  const trusted = await request(app)
+    .post('/api/v1/auth/logout')
+    .set('Origin', trustedOrigin);
+  assert.equal(trusted.status, 200);
 });
 
-test('POST /practice-users returns 400 for a whitespace-only name', async () => {
-  const response = await request(app)
-    .post('/practice-users')
-    .send({ name: '   ' });
+// Admin question bank endpoints are covered by tests/question-bank.test.ts
+// against a real database (TEST_DATABASE_URL).
 
-  assert.equal(response.status, 400);
-  assert.deepEqual(response.body, {
-    message: 'Invalid name',
-  });
-});
-
-test('POST /practice-users returns 400 for malformed JSON', async () => {
+test('Malformed JSON returns 400 INVALID_JSON', async () => {
   const response = await request(app)
-    .post('/practice-users')
+    .post('/api/v1/auth/login')
+    .set('Origin', trustedOrigin)
     .set('Content-Type', 'application/json')
-    .send('{"name":"Minh"');
+    .send('{"email":"a@b.c"');
 
   assert.equal(response.status, 400);
   assert.deepEqual(response.body, {
-    message: 'Invalid JSON',
+    error: { code: 'INVALID_JSON', message: 'Request body is not valid JSON', details: [] },
   });
 });
 
-test('Register and verify email with a link', async (t) => {
+test('Register an active account, log in immediately, refresh and log out', async (t) => {
   const users = new Map<string, any>();
-  const sentEmails: any[] = [];
-  let mailFails = false;
 
   // Prisma's user delegate is a proxy; save and restore its methods for this test.
   const replaceMethod = (name: string, implementation: any) => {
@@ -76,94 +82,71 @@ test('Register and verify email with a link', async (t) => {
     return user ? Object.fromEntries(Object.keys(select).map((key) => [key, user[key]])) : null;
   });
   replaceMethod('create', async ({ data, select }: any) => {
+    if (users.has(data.email)) {
+      throw new Prisma.PrismaClientKnownRequestError('Email already exists', {
+        code: 'P2002',
+        clientVersion: 'test',
+      });
+    }
+
     const user = {
       ...data, id: String(users.size + 1), role: 'STUDENT',
-      emailVerifiedAt: null, deletedAt: null,
+      deletedAt: null,
     };
     users.set(user.email, user);
     return Object.fromEntries(Object.keys(select).map((key) => [key, user[key]]));
   });
-  replaceMethod('updateMany', async ({ where, data }: any) => {
-    const user = [...users.values()].find((value) => value.id === where.id
-      && value.email === where.email && value.status === where.status && value.deletedAt === null);
-    if (!user) return { count: 0 };
-    Object.assign(user, data);
-    return { count: 1 };
-  });
-  replaceMethod('deleteMany', async ({ where }: any) => {
-    const user = [...users.values()].find((value) => value.id === where.id
-      && value.status === where.status && value.emailVerifiedAt === null);
-    if (!user) return { count: 0 };
-    users.delete(user.email);
-    return { count: 1 };
-  });
-  t.mock.method(Mail.prototype, 'sendMail', async (message: any) => {
-    if (mailFails) throw new Error('SMTP unavailable');
-    sentEmails.push(message);
-    return { accepted: [message.to] };
-  });
 
   const credentials = { email: 'student@example.com', password: 'a-test-password' };
-  const register = (body: object) => request(app).post('/api/v1/auth/register').send(body);
+  const authPost = (path: string) => request(app).post(path).set('Origin', trustedOrigin);
+  const register = (body: object) => authPost('/api/v1/auth/register').send(body);
 
   assert.equal((await register({ ...credentials, password: 'short' })).status, 400);
+  assert.equal((await register({ ...credentials, password: 'a'.repeat(129) })).status, 400);
   assert.equal((await register({ ...credentials, email: 'invalid-email' })).status, 400);
-  const response = await register({ ...credentials, email: ' STUDENT@example.com ' });
+  const response = await register({ ...credentials, email: ' STUDENT@example.com ', role: 'ADMIN' });
   assert.equal(response.status, 201);
   assert.deepEqual(response.body, {
-    id: '1', email: credentials.email, role: 'STUDENT', status: 'PENDING_VERIFICATION',
+    id: '1', email: credentials.email, role: 'STUDENT', status: 'ACTIVE',
   });
   assert.ok(await argon2.verify(users.get(credentials.email).passwordHash, credentials.password));
-  assert.equal(sentEmails.length, 1);
-  assert.equal(sentEmails[0].to, credentials.email);
-  assert.match(sentEmails[0].text, /This link expires in 30 minutes/);
-  const link = new URL(sentEmails[0].text.match(/https?:\/\/\S+/)[0]);
-  assert.equal(link.pathname, '/api/v1/auth/verify-email');
-  assert.ok(link.searchParams.get('token'));
   assert.equal((await register(credentials)).status, 409);
-  assert.equal((await request(app).post('/api/v1/auth/login').send(credentials)).status, 401);
+  assert.equal((await authPost('/api/v1/auth/login')
+    .send({ ...credentials, password: 'wrong-password' })).status, 401);
+  assert.equal((await authPost('/api/v1/auth/login')
+    .send({ ...credentials, password: 'a'.repeat(129) })).status, 400);
 
-  assert.equal((await request(app).get('/api/v1/auth/verify-email')).status, 400);
-  assert.equal((await request(app).get('/api/v1/auth/verify-email').query({ token: 'invalid' })).status, 400);
-  const expiredToken = await new SignJWT({ email: credentials.email, tokenType: 'emailVerification' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setSubject('1')
-    .setIssuer('bandup-api')
-    .setAudience('bandup-web')
-    .setExpirationTime(Math.floor(Date.now() / 1000) - 1)
-    .sign(new TextEncoder().encode(process.env.JWT_EMAIL_VERIFICATION_SECRET));
-  assert.equal((await request(app).get('/api/v1/auth/verify-email').query({ token: expiredToken })).status, 400);
-  assert.equal((await request(app).post('/api/v1/auth/resend-verification').send({ ...credentials, password: 'wrong' })).status, 401);
-  const resent = await request(app).post('/api/v1/auth/resend-verification').send(credentials);
-  assert.equal(resent.status, 200);
-  assert.deepEqual(resent.body, { message: 'Verification email sent' });
-  assert.equal(sentEmails.length, 2);
-  const newLink = new URL(sentEmails[1].text.match(/https?:\/\/\S+/)[0]);
-  const verified = await request(app).get(newLink.pathname + newLink.search);
-  assert.equal(verified.status, 200);
-  assert.deepEqual(verified.body, { message: 'Email verified successfully' });
-  assert.equal(users.get(credentials.email).status, 'ACTIVE');
-  assert.ok(users.get(credentials.email).emailVerifiedAt instanceof Date);
-  assert.equal((await request(app).get(newLink.pathname + newLink.search)).status, 200);
-  assert.equal((await request(app).post('/api/v1/auth/resend-verification').send(credentials)).status, 401);
-
-  const login = await request(app).post('/api/v1/auth/login').send(credentials);
+  const login = await authPost('/api/v1/auth/login').send(credentials);
   assert.equal(login.status, 200);
-  assert.equal(typeof login.body.accessToken, 'string');
+  assert.deepEqual(login.body, response.body);
+  assert.equal(login.body.accessToken, undefined);
   assert.equal(login.body.refreshToken, undefined);
-  assert.equal((await request(app).get('/api/v1/users/me').auth(login.body.accessToken, { type: 'bearer' })).status, 200);
 
-  const setCookie = login.headers['set-cookie'];
-  assert.ok(Array.isArray(setCookie));
+  const setCookie = getSetCookies(login.headers);
+  const accessSetCookie = setCookie.find((value: string) => value.startsWith('bandup_access='));
   const refreshSetCookie = setCookie.find((value: string) => value.startsWith('bandup_refresh='));
+  assert.ok(accessSetCookie);
   assert.ok(refreshSetCookie);
+  assert.match(accessSetCookie, /HttpOnly/);
   assert.match(refreshSetCookie, /HttpOnly/);
+  assert.match(accessSetCookie, /SameSite=Lax/);
   assert.match(refreshSetCookie, /SameSite=Lax/);
+  const accessCookie = accessSetCookie.split(';')[0];
   const refreshCookie = refreshSetCookie.split(';')[0];
+  const accessToken = accessCookie.slice('bandup_access='.length);
+  const accessPayload = decodeJwt(accessToken);
+  assert.equal(accessPayload.sub, response.body.id);
+  assert.equal(accessPayload.tokenType, 'access');
+  assert.equal(accessPayload.email, undefined);
+  assert.equal(accessPayload.role, undefined);
+  const profile = await request(app).get('/api/v1/users/me').set('Cookie', accessCookie);
+  assert.equal(profile.status, 200);
+  assert.equal(profile.body.id, response.body.id);
+  assert.equal(profile.body.userId, undefined);
 
-  assert.equal((await request(app).post('/api/v1/auth/refresh')).status, 401);
-  assert.equal((await request(app).post('/api/v1/auth/refresh').set('Cookie', 'bandup_refresh=invalid')).status, 401);
-  assert.equal((await request(app).post('/api/v1/auth/refresh').set('Cookie', `bandup_refresh=${login.body.accessToken}`)).status, 401);
+  assert.equal((await authPost('/api/v1/auth/refresh')).status, 401);
+  assert.equal((await authPost('/api/v1/auth/refresh').set('Cookie', 'bandup_refresh=invalid')).status, 401);
+  assert.equal((await authPost('/api/v1/auth/refresh').set('Cookie', `bandup_refresh=${accessToken}`)).status, 401);
 
   const expiredRefreshToken = await new SignJWT({ tokenType: 'refresh' })
     .setProtectedHeader({ alg: 'HS256' })
@@ -172,27 +155,139 @@ test('Register and verify email with a link', async (t) => {
     .setAudience('bandup-web')
     .setExpirationTime(Math.floor(Date.now() / 1000) - 1)
     .sign(new TextEncoder().encode(process.env.JWT_REFRESH_SECRET));
-  assert.equal((await request(app).post('/api/v1/auth/refresh').set('Cookie', `bandup_refresh=${expiredRefreshToken}`)).status, 401);
+  assert.equal((await authPost('/api/v1/auth/refresh')
+    .set('Cookie', `bandup_refresh=${expiredRefreshToken}`)).status, 401);
 
-  const refreshed = await request(app).post('/api/v1/auth/refresh').set('Cookie', refreshCookie);
+  const refreshed = await authPost('/api/v1/auth/refresh').set('Cookie', refreshCookie);
   assert.equal(refreshed.status, 200);
-  assert.equal(typeof refreshed.body.accessToken, 'string');
-  assert.equal((await request(app).get('/api/v1/users/me').auth(refreshed.body.accessToken, { type: 'bearer' })).status, 200);
+  assert.deepEqual(refreshed.body, { message: 'Access token refreshed' });
+  const refreshedAccessCookie = getSetCookies(refreshed.headers).find(
+    (value: string) => value.startsWith('bandup_access='),
+  )?.split(';')[0];
+  assert.ok(refreshedAccessCookie);
+  assert.equal((await request(app).get('/api/v1/users/me').set('Cookie', refreshedAccessCookie)).status, 200);
 
   users.get(credentials.email).status = 'DEACTIVATED';
-  assert.equal((await request(app).post('/api/v1/auth/refresh').set('Cookie', refreshCookie)).status, 401);
+  assert.equal((await authPost('/api/v1/auth/login').send(credentials)).status, 401);
+  assert.equal((await request(app).get('/api/v1/users/me').set('Cookie', accessCookie)).status, 401);
+  assert.equal((await authPost('/api/v1/auth/refresh').set('Cookie', refreshCookie)).status, 401);
   users.get(credentials.email).status = 'ACTIVE';
 
-  const logout = await request(app).post('/api/v1/auth/logout').set('Cookie', refreshCookie);
+  users.get(credentials.email).deletedAt = new Date();
+  assert.equal((await authPost('/api/v1/auth/login').send(credentials)).status, 401);
+  assert.equal((await authPost('/api/v1/auth/refresh').set('Cookie', refreshCookie)).status, 401);
+  users.get(credentials.email).deletedAt = null;
+
+  const logout = await authPost('/api/v1/auth/logout').set('Cookie', refreshCookie);
   assert.equal(logout.status, 200);
   assert.deepEqual(logout.body, { message: 'Logged out successfully' });
-  assert.match(logout.headers['set-cookie'][0], /bandup_refresh=;/);
-  assert.equal((await request(app).post('/api/v1/auth/refresh')).status, 401);
+  const clearedCookies = getSetCookies(logout.headers);
+  assert.ok(clearedCookies.some((value) => /bandup_access=;/.test(value)));
+  assert.ok(clearedCookies.some((value) => /bandup_refresh=;/.test(value)));
+  assert.equal((await authPost('/api/v1/auth/refresh')).status, 401);
   // Without a server-side session, a copied cookie remains valid until its JWT expires.
-  assert.equal((await request(app).post('/api/v1/auth/refresh').set('Cookie', refreshCookie)).status, 200);
+  assert.equal((await authPost('/api/v1/auth/refresh').set('Cookie', refreshCookie)).status, 200);
+});
 
-  mailFails = true;
-  t.mock.method(console, 'error', () => {});
-  assert.equal((await register({ email: 'retry@example.com', password: credentials.password })).status, 500);
-  assert.equal(users.has('retry@example.com'), false);
+test('Admin routes require an active account with a current ADMIN role', async (t) => {
+  const { createAccessToken } = await import('../src/modules/auth/domain/token.service.js');
+  const user = {
+    id: '54adc550-713a-4f80-8ab7-c394a2a8ac65',
+    email: 'admin@example.com',
+    role: 'ADMIN',
+    status: 'ACTIVE',
+    deletedAt: null as Date | null,
+    displayName: null,
+    avatarUrl: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+  let userExists = true;
+  let databaseFails = false;
+
+  const originalFindUnique = prisma.user.findUnique;
+  (prisma.user as any).findUnique = async ({ where, select }: any) => {
+    if (databaseFails) throw new Error('Database unavailable');
+    if (!userExists || where.id !== user.id) return null;
+    return Object.fromEntries(Object.keys(select).map((key) => [key, (user as any)[key]]));
+  };
+  t.after(() => { prisma.user.findUnique = originalFindUnique; });
+
+  // Mount a test-only handler after the real app's admin guard.
+  const protectedApp = express();
+  protectedApp.use(app);
+  protectedApp.all('/api/v1/admin/authorization-test', (_req, res) => {
+    res.json({ userId: res.locals.authUserId });
+  });
+
+  const adminToken = await createAccessToken(user.id);
+  const adminCookie = `bandup_access=${adminToken}`;
+  const endpoint = '/api/v1/admin/authorization-test';
+
+  await t.test('rejects missing, malformed and expired access tokens', async () => {
+    assert.equal((await request(protectedApp).get(endpoint)).status, 401);
+    assert.equal((await request(protectedApp).get(endpoint)
+      .set('Cookie', 'bandup_access=invalid')).status, 401);
+
+    const expiredToken = await new SignJWT({ tokenType: 'access' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(user.id)
+      .setIssuer(process.env.JWT_ISSUER ?? 'bandup-api')
+      .setAudience(process.env.JWT_AUDIENCE ?? 'bandup-web')
+      .setExpirationTime(Math.floor(Date.now() / 1000) - 1)
+      .sign(new TextEncoder().encode(process.env.JWT_ACCESS_SECRET));
+    assert.equal((await request(protectedApp).get(endpoint)
+      .set('Cookie', `bandup_access=${expiredToken}`)).status, 401);
+  });
+
+  await t.test('allows ADMIN requests and blocks them after the database role changes', async () => {
+    const response = await request(protectedApp).get(endpoint).set('Cookie', adminCookie);
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, { userId: user.id });
+    assert.equal((await request(protectedApp).post(endpoint)
+      .set('Origin', trustedOrigin).set('Cookie', adminCookie)).status, 200);
+
+    for (const role of ['STUDENT', 'TEACHER']) {
+      user.role = role;
+      const denied = await request(protectedApp).post(endpoint)
+        .set('Origin', trustedOrigin).set('Cookie', adminCookie);
+      assert.equal(denied.status, 403);
+      assert.deepEqual(denied.body, {
+        message: 'You do not have permission to perform this action',
+      });
+    }
+    user.role = 'ADMIN';
+  });
+
+  await t.test('uses the current database role instead of a token role claim', async () => {
+    const identityOnlyToken = await createAccessToken(user.id);
+    const response = await request(protectedApp).get(endpoint)
+      .set('Cookie', `bandup_access=${identityOnlyToken}`);
+    assert.equal(response.status, 200);
+  });
+
+  await t.test('rejects inactive, deleted and missing accounts', async () => {
+    user.status = 'DEACTIVATED';
+    assert.equal((await request(protectedApp).get(endpoint).set('Cookie', adminCookie)).status, 401);
+    user.status = 'ACTIVE';
+
+    user.deletedAt = new Date();
+    assert.equal((await request(protectedApp).get(endpoint).set('Cookie', adminCookie)).status, 401);
+    user.deletedAt = null;
+
+    userExists = false;
+    assert.equal((await request(protectedApp).get(endpoint).set('Cookie', adminCookie)).status, 401);
+    userExists = true;
+  });
+
+  await t.test('does not run the protected handler when the database fails', async () => {
+    databaseFails = true;
+    t.mock.method(console, 'error', () => {});
+    const response = await request(protectedApp).post(endpoint)
+      .set('Origin', trustedOrigin).set('Cookie', adminCookie);
+    assert.equal(response.status, 500);
+    assert.deepEqual(response.body, {
+      error: { code: 'INTERNAL_ERROR', message: 'An internal server error occurred', details: [] },
+    });
+  });
 });

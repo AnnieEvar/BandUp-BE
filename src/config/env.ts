@@ -1,0 +1,93 @@
+import 'dotenv/config';
+
+function requireValue(name: string): string {
+  const value = process.env[name]?.trim();
+
+  if (!value) {
+    throw new Error(`${name} is required`);
+  }
+
+  return value;
+}
+
+function requireSecret(name: 'JWT_ACCESS_SECRET' | 'JWT_REFRESH_SECRET'): string {
+  const secret = requireValue(name);
+
+  if (secret.length < 32) {
+    throw new Error(`${name} must contain at least 32 characters`);
+  }
+
+  if (
+    secret.startsWith('replace-with-') ||
+    secret.startsWith('change-me') ||
+    secret.startsWith('your-secret')
+  ) {
+    throw new Error(`${name} still contains a public placeholder value`);
+  }
+
+  return secret;
+}
+
+function readPort(): number {
+  const port = Number(process.env.PORT ?? 3000);
+
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error('PORT must be an integer between 1 and 65535');
+  }
+
+  return port;
+}
+
+function readTrustedOrigins(nodeEnv: string, port: number): readonly string[] {
+  const configuredOrigins = process.env.TRUSTED_ORIGINS?.trim();
+
+  if (!configuredOrigins) {
+    if (nodeEnv === 'production') {
+      throw new Error('TRUSTED_ORIGINS is required in production');
+    }
+
+    return Object.freeze([
+      `http://localhost:${port}`,
+      'http://localhost:5173',
+    ]);
+  }
+
+  const origins = configuredOrigins.split(',').map((value) => {
+    const origin = value.trim();
+
+    try {
+      const url = new URL(origin);
+      if (
+        (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+        url.origin !== origin
+      ) {
+        throw new Error();
+      }
+
+      return origin;
+    } catch {
+      throw new Error(`Invalid trusted origin: ${origin}`);
+    }
+  });
+
+  if (origins.length === 0 || origins.some((origin) => origin === '')) {
+    throw new Error('TRUSTED_ORIGINS must contain at least one origin');
+  }
+
+  return Object.freeze(origins);
+}
+
+const nodeEnv = process.env.NODE_ENV ?? 'development';
+const port = readPort();
+
+export const env = Object.freeze({
+  nodeEnv,
+  isProduction: nodeEnv === 'production',
+  port,
+  databaseUrl: requireValue('DATABASE_URL'),
+  jwtAccessSecret: requireSecret('JWT_ACCESS_SECRET'),
+  jwtRefreshSecret: requireSecret('JWT_REFRESH_SECRET'),
+  jwtIssuer: process.env.JWT_ISSUER?.trim() || 'bandup-api',
+  jwtAudience: process.env.JWT_AUDIENCE?.trim() || 'bandup-web',
+  trustedOrigins: readTrustedOrigins(nodeEnv, port),
+});
