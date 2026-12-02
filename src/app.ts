@@ -1,51 +1,43 @@
 import express from 'express';
+import swaggerUi from 'swagger-ui-express';
+import openapi from './docs/openapi.json' with { type: 'json' };
+import { authenticateAccessToken } from './modules/auth/entry-points/api/authentication.middleware.js';
+import { requireRole } from './modules/auth/entry-points/api/authorization.middleware.js';
+import { requireTrustedOrigin } from './modules/auth/entry-points/api/csrf.middleware.js';
 import { errorHandler } from './middlewares/error-handler.middleware.js';
-import { practiceUsersRouter } from './learning/routes/practice-users.routes.js';
-import { userRouter } from './modules/user/user.routes.js';
-import { authRouter } from './modules/auth/auth.routes.js';
+import { userRouter } from './modules/user/entry-points/api/user.routes.js';
+import { authRouter } from './modules/auth/entry-points/api/auth.routes.js';
+import { practiceSectionRouter } from './modules/question-bank/entry-points/api/practice-section.routes.js';
+import { practiceTestRouter } from './modules/question-bank/entry-points/api/practice-test.routes.js';
+import { questionGroupRouter, questionRouter } from './modules/question-bank/entry-points/api/question.routes.js';
 
 export const app = express();
 
-
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
 app.get('/', (_req, res) => {
-  res.json({
-    message: 'BandUp API is running',
-  });
+  res.json({ message: 'BandUp API is running' });
 });
 
-app.get('/hello/:name', (req, res) => {
-  const name = req.params.name;
-
-  res.json({
-    message: 'Hello ' + name,
-  });
+app.get('/openapi.json', (_req, res) => {
+  res.json(openapi);
 });
 
-app.post('/hello', (req, res) => {
-  const name = req.body?.name;
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(null, {
+  customSiteTitle: 'BandUp API',
+  swaggerOptions: {
+    url: '/openapi.json',
+    withCredentials: true,
+    validatorUrl: null,
+  },
+}));
 
-  if (typeof name !== 'string') {
-    res.status(400).json({
-      message: 'Name must be a string',
-    });
-    return;
-  }
-
-  if (name.trim() === '') {
-    res.status(400).json({
-      message: 'Name must not be empty',
-    });
-    return;
-  }
-
-  res.json({
-    message: 'Hello ' + name.trim(),
-  });
-});
-
-app.use('/practice-users', practiceUsersRouter);
+app.use('/api/v1', requireTrustedOrigin);
 app.use('/api/v1/users', userRouter);
 app.use('/api/v1/auth', authRouter);
+app.use('/api/v1/admin', authenticateAccessToken, requireRole(['ADMIN']));
+app.use('/api/v1/admin/practice-tests', practiceTestRouter);
+app.use('/api/v1/admin/practice-sections', practiceSectionRouter);
+app.use('/api/v1/admin/question-groups', questionGroupRouter);
+app.use('/api/v1/admin/questions', questionRouter);
 app.use(errorHandler);

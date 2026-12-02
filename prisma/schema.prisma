@@ -18,32 +18,139 @@ enum UserRole {
 }
 
 enum UserStatus {
-  PENDING_VERIFICATION
   ACTIVE
   DEACTIVATED
 
   @@map("user_status")
 }
 
+enum PracticeSkill {
+  READING
+  LISTENING
+
+  @@map("practice_skill")
+}
+
+// DRAFT: never published, freely editable. ACTIVE: visible to students.
+// INACTIVE: published before, hidden for maintenance (content edits only).
+enum PracticeTestStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+
+  @@map("practice_test_status")
+}
+
+enum PracticeSectionStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+
+  @@map("practice_section_status")
+}
+
+enum QuestionType {
+  TRUE_FALSE_NOT_GIVEN
+  YES_NO_NOT_GIVEN
+  MULTIPLE_CHOICE_MULTIPLE
+  MULTIPLE_CHOICE_SINGLE
+  MATCHING_HEADINGS
+  MATCHING_INFORMATION
+  MATCHING_FEATURES
+  GAP_FILLING
+  MAP_DIAGRAM
+  OTHER
+
+  @@map("question_type")
+}
+
 model User {
-  id              String     @id @default(uuid()) @map("user_id") @db.Uuid
-  email           String     @unique @db.VarChar(255)
-  passwordHash    String     @map("password_hash") @db.VarChar(255)
-  displayName     String?    @map("display_name") @db.VarChar(100)
-  avatarUrl       String?    @map("avatar_url") @db.Text
-  role            UserRole   @default(STUDENT)
-  status          UserStatus @default(PENDING_VERIFICATION)
-  emailVerifiedAt DateTime?  @map("email_verified_at") @db.Timestamptz(3)
-  deletedAt       DateTime?  @map("deleted_at") @db.Timestamptz(3)
-  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique @db.VarChar(255)
+  passwordHash String     @map("password_hash") @db.VarChar(255)
+  displayName  String?    @map("display_name") @db.VarChar(100)
+  avatarUrl    String?    @map("avatar_url") @db.Text
+  role         UserRole   @default(STUDENT)
+  status       UserStatus @default(ACTIVE)
+  deletedAt    DateTime?  @map("deleted_at") @db.Timestamptz(3)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("users")
 }
 
-model PracticeUser {
-  id   Int    @id @default(autoincrement())
-  name String @db.VarChar(100)
+model PracticeTest {
+  id        String             @id @default(uuid()) @db.Uuid
+  skill     PracticeSkill
+  title     String             @db.VarChar(200)
+  topic     String?            @db.VarChar(100)
+  status    PracticeTestStatus @default(DRAFT)
+  deletedAt DateTime?          @map("deleted_at") @db.Timestamptz(3)
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  @@map("practice_users")
+  sections PracticeSection[]
+
+  // A soft-deleted test is always INACTIVE (SQL CHECK).
+  @@map("practice_tests")
 }
+
+model PracticeSection {
+  id             String                @id @default(uuid()) @db.Uuid
+  practiceTestId String?               @map("practice_test_id") @db.Uuid
+  sectionOrder   Int?                  @map("section_order")
+  skill          PracticeSkill
+  title          String                @db.VarChar(200)
+  contentText    String?               @map("content_text") @db.Text
+  audioUrl       String?               @map("audio_url") @db.Text
+  status         PracticeSectionStatus @default(DRAFT)
+  deletedAt      DateTime?             @map("deleted_at") @db.Timestamptz(3)
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  practiceTest PracticeTest?   @relation(fields: [practiceTestId], references: [id], onDelete: Restrict)
+  groups       QuestionGroup[]
+
+  // A section may live independently in the question bank. In that case,
+  // practiceTestId and sectionOrder are both null. SQL constraints require
+  // both placement fields together and require the content needed by its skill.
+  // Database triggers ensure that an attached section matches its test's skill.
+  // A soft-deleted section is always INACTIVE (SQL CHECK).
+  @@unique([practiceTestId, sectionOrder])
+  @@map("practice_sections")
+}
+
+model QuestionGroup {
+  id            String       @id @default(uuid()) @db.Uuid
+  sectionId     String       @map("section_id") @db.Uuid
+  groupOrder    Int          @map("group_order")
+  questionType  QuestionType @map("question_type")
+  instruction   String       @db.Text
+  content       Json?        @db.JsonB
+  imageUrl      String?      @map("image_url") @db.Text
+  sharedOptions Json?        @map("shared_options") @db.JsonB
+
+  section   PracticeSection @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  questions Question[]
+
+  // SQL CHECK enforces positive groupOrder; validate sharedOptions by questionType.
+  @@unique([sectionId, groupOrder])
+  @@map("question_groups")
+}
+
+model Question {
+  id            String  @id @default(uuid()) @db.Uuid
+  groupId       String  @map("group_id") @db.Uuid
+  questionOrder Int     @map("question_order")
+  content       String  @db.Text
+  questionData  Json    @map("question_data") @db.JsonB
+  answerData    Json    @map("answer_data") @db.JsonB
+  explanation   String? @db.Text
+
+  group QuestionGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+
+  // SQL CHECK enforces positive questionOrder; validate JSON by the group's type.
+  @@unique([groupId, questionOrder])
+  @@map("questions")
+}
+
