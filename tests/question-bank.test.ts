@@ -48,6 +48,7 @@ if (!testDatabaseUrl) {
   const errorCode = (response: request.Response) => response.body.error?.code;
 
   before(async () => {
+    await prisma.practiceAttempt.deleteMany();
     await prisma.question.deleteMany();
     await prisma.questionGroup.deleteMany();
     await prisma.practiceSection.deleteMany();

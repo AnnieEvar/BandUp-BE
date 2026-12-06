@@ -3,7 +3,7 @@
   "info": {
     "title": "BandUp API",
     "version": "0.1.0",
-    "description": "Documentation for BandUp endpoints. Business rules are in docs/specs/question-bank-api.md.\n\nTo test authentication in this Swagger UI, execute POST /api/v1/auth/register if needed, then POST /api/v1/auth/login. The browser stores the HttpOnly cookies and sends them to the matching API paths on the same origin. Use the current-origin server when testing from this page.\n\nDo not paste cookie values into the Authorize dialog: browser-managed cookies are established by login. Token values are not returned in the JSON body. Refresh is explicit: execute POST /api/v1/auth/refresh when a new access token is needed."
+    "description": "Documentation for BandUp endpoints. Business rules are in docs/specs/question-bank-api.md and docs/specs/practice-api.md.\n\nTo test authentication in this Swagger UI, execute POST /api/v1/auth/register if needed, then POST /api/v1/auth/login. The browser stores the HttpOnly cookies and sends them to the matching API paths on the same origin. Use the current-origin server when testing from this page.\n\nDo not paste cookie values into the Authorize dialog: browser-managed cookies are established by login. Token values are not returned in the JSON body. Refresh is explicit: execute POST /api/v1/auth/refresh when a new access token is needed."
   },
   "servers": [
     {
@@ -43,6 +43,10 @@
     {
       "name": "Questions",
       "description": "Individual questions and answer keys (QB-22 – QB-24). Admin only."
+    },
+    {
+      "name": "Practice",
+      "description": "Student practice: browse ACTIVE tests and sections, take attempts, auto-grading, Academic band, history, highlights and notes."
     }
   ],
   "security": [],
@@ -2399,6 +2403,487 @@
           }
         }
       }
+    },
+    "/api/v1/practice/tests": {
+      "get": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "listStudentTests",
+        "summary": "[PR-01] List ACTIVE practice tests",
+        "description": "Only ACTIVE, not deleted tests. Ordered by createdAt DESC.\n\nRules: docs/specs/practice-api.md.",
+        "x-api-id": "PR-01",
+        "x-implementation": "implemented",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/SkillFilter"
+          },
+          {
+            "$ref": "#/components/parameters/TitleSearch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentTestPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/QbValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/QbUnauthenticated"
+          },
+          "500": {
+            "$ref": "#/components/responses/QbInternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/practice/tests/{testId}": {
+      "get": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "getStudentTest",
+        "summary": "[PR-02] Get an ACTIVE practice test",
+        "description": "Test info with its parts in order and the time-limit options for the countdown picker. No questions, no answers.\n\nRules: docs/specs/practice-api.md.",
+        "x-api-id": "PR-02",
+        "x-implementation": "implemented",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TestId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentTestDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/QbValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/QbUnauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/PrNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/QbInternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/practice/sections": {
+      "get": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "listStudentSections",
+        "summary": "[PR-03] List ACTIVE sections",
+        "description": "ACTIVE, not deleted sections (sections inside a test share its status). Filter by skill, part and question type.\n\nRules: docs/specs/practice-api.md.",
+        "x-api-id": "PR-03",
+        "x-implementation": "implemented",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/SkillFilter"
+          },
+          {
+            "$ref": "#/components/parameters/PartFilter"
+          },
+          {
+            "$ref": "#/components/parameters/QuestionTypeFilter"
+          },
+          {
+            "$ref": "#/components/parameters/TitleSearch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentSectionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/QbValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/QbUnauthenticated"
+          },
+          "500": {
+            "$ref": "#/components/responses/QbInternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/practice/sections/{sectionId}": {
+      "get": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "getStudentSection",
+        "summary": "[PR-04] Get an ACTIVE section",
+        "description": "Same fields as one PR-03 item. No questions, no answers.\n\nRules: docs/specs/practice-api.md.",
+        "x-api-id": "PR-04",
+        "x-implementation": "implemented",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SectionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentSectionSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/QbValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/QbUnauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/PrNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/QbInternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/practice/attempts": {
+      "post": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "startAttempt",
+        "summary": "[PR-05] Start an attempt",
+        "description": "Target must be ACTIVE. In one transaction: deletes the user's IN_PROGRESS attempt for the same target, then creates a new one with startedAt = server time. Returns the content without answers.\n\nRules: docs/specs/practice-api.md.",
+        "x-api-id": "PR-05",
+        "x-implementation": "implemented",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartAttemptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptInProgress"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/QbValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/QbUnauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/PrNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/QbInternalError"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "listAttempts",
+        "summary": "[PR-08] List my submitted attempts",
+        "description": "Only SUBMITTED attempts of the current user, ordered by submittedAt DESC.\n\nRules: docs/specs/practice-api.md.",
+        "x-api-id": "PR-08",
+        "x-implementation": "implemented",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/SkillFilter"
+          },
+          {
+            "$ref": "#/components/parameters/AttemptModeFilter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptHistoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/QbValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/QbUnauthenticated"
+          },
+          "500": {
+            "$ref": "#/components/responses/QbInternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/practice/attempts/{attemptId}": {
+      "get": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "getAttempt",
+        "summary": "[PR-06] Get an attempt",
+        "description": "IN_PROGRESS: same as PR-05 (used after a page reload; works even if the content became INACTIVE). SUBMITTED: review data with answers, explanations, your answers, scores and annotations.\n\nRules: docs/specs/practice-api.md.",
+        "x-api-id": "PR-06",
+        "x-implementation": "implemented",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AttemptId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AttemptInProgress"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AttemptResult"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "status",
+                    "mapping": {
+                      "IN_PROGRESS": "#/components/schemas/AttemptInProgress",
+                      "SUBMITTED": "#/components/schemas/AttemptResult"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/QbValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/QbUnauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/PrNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/QbInternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/practice/attempts/{attemptId}/submit": {
+      "post": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "submitAttempt",
+        "summary": "[PR-07] Submit and grade an attempt",
+        "description": "Sends all answers and annotations at once (also when the countdown reaches 0). Never rejected for being late, still accepted if the content became INACTIVE. The BE grades; the client never sends correctness or scores.\n\nRules: docs/specs/practice-api.md.",
+        "x-api-id": "PR-07",
+        "x-implementation": "implemented",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AttemptId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitAttemptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Graded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/QbValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/QbUnauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/PrNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PrConflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/QbInternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/practice/attempts/{attemptId}/annotations": {
+      "put": {
+        "tags": [
+          "Practice"
+        ],
+        "operationId": "replaceAnnotations",
+        "summary": "[PR-09] Replace highlights and notes",
+        "description": "Only after submit. Deletes all annotations of the attempt and inserts the new list in one transaction.\n\nRules: docs/specs/practice-api.md.",
+        "x-api-id": "PR-09",
+        "x-implementation": "implemented",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AttemptId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceAnnotationsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/QbValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/QbUnauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/PrNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PrConflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/QbInternalError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4434,6 +4919,1103 @@
           "NONE"
         ],
         "description": "FULL: everything editable (draft). CONTENT_ONLY: text, answers and explanations only (maintenance). NONE: published or deleted."
+      },
+      "AttemptMode": {
+        "type": "string",
+        "enum": [
+          "TEST",
+          "SECTION"
+        ],
+        "description": "TEST = full test, SECTION = single section. Derived from which target id is set."
+      },
+      "AttemptStatus": {
+        "type": "string",
+        "enum": [
+          "IN_PROGRESS",
+          "SUBMITTED"
+        ]
+      },
+      "AnnotationType": {
+        "type": "string",
+        "enum": [
+          "HIGHLIGHT",
+          "NOTE"
+        ]
+      },
+      "TimeLimitOptions": {
+        "type": "object",
+        "required": [
+          "min",
+          "max",
+          "step",
+          "default"
+        ],
+        "description": "Reading 50–70 (default 60), Listening 30–50 (default 40), step 5.",
+        "properties": {
+          "min": {
+            "type": "integer",
+            "example": 50
+          },
+          "max": {
+            "type": "integer",
+            "example": 70
+          },
+          "step": {
+            "type": "integer",
+            "example": 5
+          },
+          "default": {
+            "type": "integer",
+            "example": 60
+          }
+        }
+      },
+      "StudentTestSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "skill",
+          "title",
+          "topic",
+          "totalQuestions",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skill": {
+            "$ref": "#/components/schemas/PracticeSkill"
+          },
+          "title": {
+            "type": "string",
+            "example": "Cambridge 18 Test 1"
+          },
+          "topic": {
+            "type": "string",
+            "example": "Sport",
+            "nullable": true
+          },
+          "totalQuestions": {
+            "type": "integer",
+            "example": 40
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "StudentTestPart": {
+        "type": "object",
+        "required": [
+          "id",
+          "part",
+          "title",
+          "totalQuestions",
+          "questionTypes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "part": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "example": 1
+          },
+          "title": {
+            "type": "string",
+            "example": "The World Cup ball"
+          },
+          "totalQuestions": {
+            "type": "integer",
+            "example": 13
+          },
+          "questionTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionType"
+            }
+          }
+        }
+      },
+      "StudentTestDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StudentTestSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "sections",
+              "timeLimit"
+            ],
+            "properties": {
+              "sections": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StudentTestPart"
+                }
+              },
+              "timeLimit": {
+                "$ref": "#/components/schemas/TimeLimitOptions"
+              }
+            }
+          }
+        ]
+      },
+      "StudentSectionSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "skill",
+          "title",
+          "part",
+          "practiceTest",
+          "totalQuestions",
+          "questionTypes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skill": {
+            "$ref": "#/components/schemas/PracticeSkill"
+          },
+          "title": {
+            "type": "string",
+            "example": "The World Cup ball"
+          },
+          "part": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "example": 1,
+            "description": "null for a standalone section.",
+            "nullable": true
+          },
+          "practiceTest": {
+            "type": "object",
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string",
+                "example": "Cambridge 18 Test 1"
+              }
+            },
+            "description": "null for a standalone section.",
+            "nullable": true
+          },
+          "totalQuestions": {
+            "type": "integer",
+            "example": 13
+          },
+          "questionTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionType"
+            }
+          }
+        }
+      },
+      "StudentTestPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentTestSummary"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "StudentSectionPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentSectionSummary"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "StudentQuestion": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "units",
+          "content",
+          "questionData"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 1,
+            "description": "IELTS question number. Numbered continuously across parts; a question with units = 2 takes two numbers (e.g. 14–15)."
+          },
+          "units": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 1
+          },
+          "content": {
+            "type": "string",
+            "example": "Brazil's goalkeeper made his criticism of the Jabulani after the 2010 tournament had ended."
+          },
+          "questionData": {
+            "type": "object",
+            "additionalProperties": true,
+            "example": {}
+          }
+        }
+      },
+      "StudentQuestionGroup": {
+        "type": "object",
+        "required": [
+          "id",
+          "questionType",
+          "instruction",
+          "content",
+          "imageUrl",
+          "sharedOptions",
+          "questions"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "questionType": {
+            "$ref": "#/components/schemas/QuestionType"
+          },
+          "instruction": {
+            "type": "string",
+            "example": "Do the following statements agree with the information given in Reading Passage 1?"
+          },
+          "content": {
+            "nullable": true,
+            "description": "Free JSON for display (e.g. a table for gap filling)."
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
+          },
+          "sharedOptions": {
+            "nullable": true,
+            "type": "object",
+            "additionalProperties": true
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentQuestion"
+            }
+          }
+        }
+      },
+      "StudentSection": {
+        "type": "object",
+        "required": [
+          "id",
+          "part",
+          "skill",
+          "title",
+          "contentText",
+          "audioUrl",
+          "groups"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "part": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "example": 1,
+            "nullable": true
+          },
+          "skill": {
+            "$ref": "#/components/schemas/PracticeSkill"
+          },
+          "title": {
+            "type": "string",
+            "example": "The World Cup ball"
+          },
+          "contentText": {
+            "type": "string",
+            "description": "Plain-text passage (Reading).",
+            "nullable": true
+          },
+          "audioUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Listening audio.",
+            "nullable": true
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentQuestionGroup"
+            }
+          }
+        }
+      },
+      "PracticeContent": {
+        "type": "object",
+        "required": [
+          "sections"
+        ],
+        "description": "Never contains answerData or explanation.",
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentSection"
+            }
+          }
+        }
+      },
+      "ReviewQuestion": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StudentQuestion"
+          },
+          {
+            "type": "object",
+            "required": [
+              "answerData",
+              "explanation",
+              "yourAnswer",
+              "score"
+            ],
+            "properties": {
+              "answerData": {
+                "type": "object",
+                "additionalProperties": true,
+                "example": {
+                  "value": "FALSE"
+                }
+              },
+              "explanation": {
+                "type": "string",
+                "nullable": true
+              },
+              "yourAnswer": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/StudentAnswer"
+                  }
+                ],
+                "nullable": true,
+                "description": "null when left blank."
+              },
+              "score": {
+                "type": "integer",
+                "minimum": 0,
+                "example": 0
+              }
+            }
+          }
+        ]
+      },
+      "ReviewQuestionGroup": {
+        "type": "object",
+        "required": [
+          "id",
+          "questionType",
+          "instruction",
+          "content",
+          "imageUrl",
+          "sharedOptions",
+          "questions"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "questionType": {
+            "$ref": "#/components/schemas/QuestionType"
+          },
+          "instruction": {
+            "type": "string",
+            "example": "Do the following statements agree with the information given in Reading Passage 1?"
+          },
+          "content": {
+            "nullable": true,
+            "description": "Free JSON for display (e.g. a table for gap filling)."
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
+          },
+          "sharedOptions": {
+            "nullable": true,
+            "type": "object",
+            "additionalProperties": true
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewQuestion"
+            }
+          }
+        }
+      },
+      "ReviewSection": {
+        "type": "object",
+        "required": [
+          "id",
+          "part",
+          "skill",
+          "title",
+          "contentText",
+          "audioUrl",
+          "groups"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "part": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "example": 1,
+            "nullable": true
+          },
+          "skill": {
+            "$ref": "#/components/schemas/PracticeSkill"
+          },
+          "title": {
+            "type": "string",
+            "example": "The World Cup ball"
+          },
+          "contentText": {
+            "type": "string",
+            "description": "Plain-text passage (Reading).",
+            "nullable": true
+          },
+          "audioUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Listening audio.",
+            "nullable": true
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewQuestionGroup"
+            }
+          }
+        }
+      },
+      "ReviewContent": {
+        "type": "object",
+        "required": [
+          "sections"
+        ],
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewSection"
+            }
+          }
+        }
+      },
+      "ValueAnswer": {
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false,
+        "description": "TRUE_FALSE_NOT_GIVEN (TRUE | FALSE | NOT_GIVEN), YES_NO_NOT_GIVEN (YES | NO | NOT_GIVEN).",
+        "properties": {
+          "value": {
+            "type": "string",
+            "enum": [
+              "TRUE",
+              "FALSE",
+              "NOT_GIVEN",
+              "YES",
+              "NO"
+            ]
+          }
+        }
+      },
+      "KeyStudentAnswer": {
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false,
+        "description": "MULTIPLE_CHOICE_SINGLE, MATCHING_*, MAP_DIAGRAM, OTHER (SINGLE_KEY). A key outside the options is accepted and scores 0.",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10,
+            "example": "B"
+          }
+        }
+      },
+      "KeysStudentAnswer": {
+        "type": "object",
+        "required": [
+          "keys"
+        ],
+        "additionalProperties": false,
+        "description": "MULTIPLE_CHOICE_MULTIPLE (1..selectCount keys), OTHER (MULTI_KEY). Unique keys.",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 10
+            },
+            "example": [
+              "A",
+              "C"
+            ]
+          }
+        }
+      },
+      "TextStudentAnswer": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "GAP_FILLING, OTHER (TEXT). Graded case-insensitively, trimmed, inner whitespace collapsed.",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "river bank"
+          }
+        }
+      },
+      "StudentAnswer": {
+        "description": "Exactly one shape per question type; a wrong shape returns 400.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ValueAnswer"
+          },
+          {
+            "$ref": "#/components/schemas/KeyStudentAnswer"
+          },
+          {
+            "$ref": "#/components/schemas/KeysStudentAnswer"
+          },
+          {
+            "$ref": "#/components/schemas/TextStudentAnswer"
+          }
+        ]
+      },
+      "SubmitAnswer": {
+        "type": "object",
+        "required": [
+          "questionId",
+          "answer"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "questionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "answer": {
+            "$ref": "#/components/schemas/StudentAnswer"
+          }
+        }
+      },
+      "AnnotationAnchor": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "startXPath",
+          "startOffset",
+          "endXPath",
+          "endOffset"
+        ],
+        "description": "Produced and interpreted by the FE (XPath to a DOM text node + character offset). The BE only checks the shape.",
+        "properties": {
+          "startXPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "example": "./div[1]/div[1]/div[2]/span[1]/text()[1]"
+          },
+          "startOffset": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 8
+          },
+          "endXPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "example": "./div[1]/div[1]/div[2]/span[1]/text()[1]"
+          },
+          "endOffset": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 42
+          }
+        }
+      },
+      "AnnotationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sectionId",
+          "type",
+          "selectedText",
+          "anchor"
+        ],
+        "description": "NOTE requires content; HIGHLIGHT must not send content. sectionId must belong to the attempt target.",
+        "properties": {
+          "sectionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "$ref": "#/components/schemas/AnnotationType"
+          },
+          "selectedText": {
+            "type": "string",
+            "minLength": 1,
+            "example": "material from an earlier historian"
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "example": "hi"
+          },
+          "anchor": {
+            "$ref": "#/components/schemas/AnnotationAnchor"
+          }
+        }
+      },
+      "Annotation": {
+        "type": "object",
+        "required": [
+          "id",
+          "sectionId",
+          "type",
+          "selectedText",
+          "content",
+          "anchor",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sectionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "$ref": "#/components/schemas/AnnotationType"
+          },
+          "selectedText": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string",
+            "nullable": true
+          },
+          "anchor": {
+            "$ref": "#/components/schemas/AnnotationAnchor"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "StartAttemptRequest": {
+        "description": "Send exactly one of practiceTestId or sectionId. timeLimitMinutes only for a full test (multiple of 5 within the skill range; omitted = default).",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "practiceTestId"
+            ],
+            "properties": {
+              "practiceTestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "timeLimitMinutes": {
+                "type": "integer",
+                "multipleOf": 5,
+                "minimum": 30,
+                "maximum": 70,
+                "example": 60
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sectionId"
+            ],
+            "properties": {
+              "sectionId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ]
+      },
+      "SubmitAttemptRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answers",
+          "annotations"
+        ],
+        "properties": {
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubmitAnswer"
+            },
+            "description": "Blank questions are omitted. questionId must belong to the attempt and be unique."
+          },
+          "annotations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnnotationInput"
+            }
+          }
+        }
+      },
+      "ReplaceAnnotationsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "annotations"
+        ],
+        "properties": {
+          "annotations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnnotationInput"
+            },
+            "description": "Replaces all annotations of the attempt. Empty array clears them."
+          }
+        }
+      },
+      "AttemptInProgress": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "mode",
+          "startedAt",
+          "timeLimitMinutes",
+          "deadlineAt",
+          "content"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "IN_PROGRESS"
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AttemptMode"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timeLimitMinutes": {
+            "type": "integer",
+            "example": 60,
+            "nullable": true
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "startedAt + timeLimitMinutes; null for a section attempt. The FE auto-submits at this time.",
+            "nullable": true
+          },
+          "content": {
+            "$ref": "#/components/schemas/PracticeContent"
+          }
+        }
+      },
+      "AttemptResult": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "mode",
+          "startedAt",
+          "submittedAt",
+          "durationSeconds",
+          "timeLimitMinutes",
+          "score",
+          "maxScore",
+          "band",
+          "content",
+          "annotations"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED"
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AttemptMode"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "example": 2710
+          },
+          "timeLimitMinutes": {
+            "type": "integer",
+            "example": 60,
+            "nullable": true
+          },
+          "score": {
+            "type": "integer",
+            "example": 31
+          },
+          "maxScore": {
+            "type": "integer",
+            "example": 40
+          },
+          "band": {
+            "type": "number",
+            "example": 7,
+            "description": "Academic band; null for a section attempt.",
+            "nullable": true
+          },
+          "content": {
+            "$ref": "#/components/schemas/ReviewContent"
+          },
+          "annotations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Annotation"
+            }
+          }
+        }
+      },
+      "AttemptHistoryItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "mode",
+          "skill",
+          "target",
+          "score",
+          "maxScore",
+          "band",
+          "durationSeconds",
+          "submittedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AttemptMode"
+          },
+          "skill": {
+            "$ref": "#/components/schemas/PracticeSkill"
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "part",
+              "practiceTestTitle"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string",
+                "example": "The World Cup ball"
+              },
+              "part": {
+                "type": "integer",
+                "example": 1,
+                "nullable": true
+              },
+              "practiceTestTitle": {
+                "type": "string",
+                "example": "Cambridge 18 Test 1",
+                "nullable": true
+              }
+            }
+          },
+          "score": {
+            "type": "integer",
+            "example": 9
+          },
+          "maxScore": {
+            "type": "integer",
+            "example": 13
+          },
+          "band": {
+            "type": "number",
+            "example": null,
+            "nullable": true
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "example": 1104
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AttemptHistoryPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttemptHistoryItem"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "AnnotationList": {
+        "type": "object",
+        "required": [
+          "annotations"
+        ],
+        "properties": {
+          "annotations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Annotation"
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -4503,6 +6085,38 @@
               "error": {
                 "code": "INTERNAL_ERROR",
                 "message": "An internal server error occurred"
+              }
+            }
+          }
+        }
+      },
+      "PrNotFound": {
+        "description": "Not found, not ACTIVE (browse/start), or the attempt belongs to another user (NOT_FOUND).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            },
+            "example": {
+              "error": {
+                "code": "NOT_FOUND",
+                "message": "Attempt not found"
+              }
+            }
+          }
+        }
+      },
+      "PrConflict": {
+        "description": "ATTEMPT_SUBMITTED (submit twice) or ATTEMPT_IN_PROGRESS (PUT annotations before submit).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            },
+            "example": {
+              "error": {
+                "code": "ATTEMPT_SUBMITTED",
+                "message": "Attempt was already submitted"
               }
             }
           }
@@ -4598,6 +6212,40 @@
         "schema": {
           "type": "boolean",
           "default": false
+        }
+      },
+      "AttemptId": {
+        "name": "attemptId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "PartFilter": {
+        "name": "part",
+        "in": "query",
+        "description": "Section position inside its test (section_order): Reading 1–3, Listening 1–4. Only sections that belong to a test match.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        }
+      },
+      "QuestionTypeFilter": {
+        "name": "questionType",
+        "in": "query",
+        "description": "Sections with at least one question group of this type.",
+        "schema": {
+          "$ref": "#/components/schemas/QuestionType"
+        }
+      },
+      "AttemptModeFilter": {
+        "name": "mode",
+        "in": "query",
+        "schema": {
+          "$ref": "#/components/schemas/AttemptMode"
         }
       }
     }
