@@ -1,0 +1,355 @@
+/*
+ * Integration test cho module practice (học viên), chạy trên PostgreSQL THẬT.
+ * Chạy: đặt TEST_DATABASE_URL trỏ tới database test (ví dụ bandup_test) rồi `npm test`.
+ * Bảng question bank và practice của database test bị xóa sạch mỗi lần chạy.
+ */
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import request from 'supertest';
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+if (!testDatabaseUrl) {
+  test('practice integration tests', { skip: 'TEST_DATABASE_URL is not set' }, () => {});
+} else {
+  process.env.DATABASE_URL = testDatabaseUrl;
+  process.env.JWT_ACCESS_SECRET ??= 'access-token-test-secret-longer-than-32-characters';
+  process.env.JWT_REFRESH_SECRET ??= 'refresh-token-test-secret-longer-than-32-characters';
+  process.env.TRUSTED_ORIGINS = 'http://localhost:3000';
+
+  const [{ app }, { prisma }, { createAccessToken }] = await Promise.all([
+    import('../src/app.js'),
+    import('../src/prisma.js'),
+    import('../src/modules/auth/domain/token.service.js'),
+  ]);
+
+  const base = '/api/v1/practice';
+  const origin = 'http://localhost:3000';
+  const emails = ['pr-student@example.test', 'pr-other@example.test'];
+
+  const as = (cookie: string) => ({
+    get: (path: string) => request(app).get(base + path).set('Cookie', cookie),
+    post: (path: string, body?: object) => request(app).post(base + path).set('Cookie', cookie).set('Origin', origin).send(body),
+    put: (path: string, body: object) => request(app).put(base + path).set('Cookie', cookie).set('Origin', origin).send(body),
+  });
+  let api = as('');
+  let other = as('');
+
+  const ids = { test: '', draftTest: '', s1: '', s2: '', s3: '', standalone: '', draftSection: '' };
+  const anchor = { startXPath: './div[1]/p[1]/text()[1]', startOffset: 0, endXPath: './div[1]/p[1]/text()[1]', endOffset: 10 };
+
+  const tfngQuestions = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      questionOrder: index + 1,
+      content: `Statement ${index + 1}`,
+      questionData: {},
+      answerData: { value: 'TRUE' },
+      explanation: 'Paragraph A says so.',
+    }));
+
+  // Reading test: Part 1 = 13 TFNG, Part 2 = 1 "Choose TWO" + 11 gap filling, Part 3 = 14 matching headings → 40.
+  async function seedContent() {
+    const test = await prisma.practiceTest.create({ data: { skill: 'READING', title: 'Cambridge Test 1', topic: 'Sport', status: 'ACTIVE' } });
+    ids.test = test.id;
+
+    const section = (title: string, sectionOrder: number, groups: object[]) =>
+      prisma.practiceSection.create({
+        data: {
+          practiceTestId: test.id, sectionOrder, skill: 'READING', title, contentText: 'A passage.', status: 'ACTIVE',
+          groups: { create: groups as never },
+        },
+      });
+
+    ids.s1 = (await section('The World Cup ball', 1, [
+      { groupOrder: 1, questionType: 'TRUE_FALSE_NOT_GIVEN', instruction: 'TRUE, FALSE or NOT GIVEN?', questions: { create: tfngQuestions(13) } },
+    ])).id;
+
+    ids.s2 = (await section('Rivers', 2, [
+      {
+        groupOrder: 1, questionType: 'MULTIPLE_CHOICE_MULTIPLE', instruction: 'Choose TWO letters.',
+        questions: { create: [{
+          questionOrder: 1, content: 'Which TWO benefits?',
+          questionData: { options: [{ key: 'A', text: 'Cost' }, { key: 'B', text: 'Speed' }, { key: 'C', text: 'Safety' }], selectCount: 2 },
+          answerData: { keys: ['A', 'C'] },
+        }] },
+      },
+      {
+        groupOrder: 2, questionType: 'GAP_FILLING', instruction: 'ONE OR TWO WORDS.',
+        questions: { create: Array.from({ length: 11 }, (_, index) => ({
+          questionOrder: index + 1, content: `Gap ${index + 1}`, questionData: {},
+          answerData: { accepted: index === 0 ? ['river bank', 'riverbank'] : ['word'] },
+        })) },
+      },
+    ])).id;
+
+    ids.s3 = (await section('Headings', 3, [
+      {
+        groupOrder: 1, questionType: 'MATCHING_HEADINGS', instruction: 'Choose the correct heading.',
+        sharedOptions: { options: [{ key: 'i', text: 'Origins' }, { key: 'ii', text: 'Future' }], allowReuse: true },
+        questions: { create: Array.from({ length: 14 }, (_, index) => ({
+          questionOrder: index + 1, content: `Paragraph ${index + 1}`, questionData: {}, answerData: { key: 'i' },
+        })) },
+      },
+    ])).id;
+
+    ids.standalone = (await prisma.practiceSection.create({
+      data: {
+        skill: 'READING', title: 'Standalone passage', contentText: 'Another passage.', status: 'ACTIVE',
+        groups: { create: [
+          { groupOrder: 1, questionType: 'YES_NO_NOT_GIVEN', instruction: 'YES, NO or NOT GIVEN?',
+            questions: { create: [{ questionOrder: 1, content: 'Claim', questionData: {}, answerData: { value: 'NO' } }] } },
+          { groupOrder: 2, questionType: 'OTHER', instruction: 'Write two letters.',
+            questions: { create: [{ questionOrder: 1, content: 'Which two?', questionData: {}, answerData: { mode: 'MULTI_KEY', keys: ['A', 'B'] } }] } },
+        ] },
+      },
+    })).id;
+
+    ids.draftSection = (await prisma.practiceSection.create({
+      data: { skill: 'READING', title: 'Draft passage', contentText: 'Draft.' },
+    })).id;
+    ids.draftTest = (await prisma.practiceTest.create({ data: { skill: 'READING', title: 'Draft test' } })).id;
+  }
+
+  async function questionIdsOf(sectionId: string) {
+    const groups = await prisma.questionGroup.findMany({
+      where: { sectionId },
+      orderBy: { groupOrder: 'asc' },
+      select: { questions: { orderBy: { questionOrder: 'asc' }, select: { id: true } } },
+    });
+    return groups.map((group) => group.questions.map((question) => question.id));
+  }
+
+  before(async () => {
+    await prisma.practiceAttempt.deleteMany();
+    await prisma.question.deleteMany();
+    await prisma.questionGroup.deleteMany();
+    await prisma.practiceSection.deleteMany();
+    await prisma.practiceTest.deleteMany();
+    await prisma.user.deleteMany({ where: { email: { in: emails } } });
+
+    const student = await prisma.user.create({ data: { email: emails[0], passwordHash: 'x' } });
+    const otherStudent = await prisma.user.create({ data: { email: emails[1], passwordHash: 'x' } });
+    api = as(`bandup_access=${await createAccessToken(student.id)}`);
+    other = as(`bandup_access=${await createAccessToken(otherStudent.id)}`);
+
+    await seedContent();
+  });
+
+  after(() => prisma.$disconnect());
+
+  describe('Xem đề (PR-01 → PR-04)', () => {
+    test('chỉ thấy bộ đề ACTIVE; chi tiết có các part và khung giờ', async () => {
+      const list = await api.get('/tests?skill=READING');
+      assert.equal(list.status, 200);
+      assert.deepEqual(list.body.items.map((test: any) => test.id), [ids.test]);
+      assert.equal(list.body.items[0].totalQuestions, 40);
+
+      const detail = await api.get(`/tests/${ids.test}`);
+      assert.deepEqual(detail.body.sections.map((section: any) => section.part), [1, 2, 3]);
+      assert.deepEqual(detail.body.sections.map((section: any) => section.totalQuestions), [13, 13, 14]);
+      assert.deepEqual(detail.body.timeLimit, { min: 50, max: 70, step: 5, default: 60 });
+
+      assert.equal((await api.get(`/tests/${ids.draftTest}`)).status, 404);
+    });
+
+    test('lọc section theo part và dạng câu; section lẻ có part = null; DRAFT bị ẩn', async () => {
+      const part2 = await api.get('/sections?part=2');
+      assert.deepEqual(part2.body.items.map((section: any) => section.id), [ids.s2]);
+      assert.deepEqual(part2.body.items[0].practiceTest, { id: ids.test, title: 'Cambridge Test 1' });
+
+      const headings = await api.get('/sections?questionType=MATCHING_HEADINGS');
+      assert.deepEqual(headings.body.items.map((section: any) => section.id), [ids.s3]);
+
+      const all = await api.get('/sections');
+      assert.equal(all.body.total, 4);
+      const standalone = all.body.items.find((section: any) => section.id === ids.standalone);
+      assert.equal(standalone.part, null);
+      assert.equal(standalone.practiceTest, null);
+
+      assert.equal((await api.get(`/sections/${ids.draftSection}`)).status, 404);
+      assert.equal((await api.get('/sections?part=5')).status, 400);
+    });
+
+    test('401 khi chưa đăng nhập', async () => {
+      assert.equal((await request(app).get(`${base}/tests`)).status, 401);
+    });
+  });
+
+  describe('Luồng full test: bắt đầu → làm lại → nộp → xem lại → lịch sử', () => {
+    let attemptId = '';
+
+    test('bắt đầu: đồng hồ mặc định 60 phút, đánh số câu IELTS, không lộ đáp án', async () => {
+      const response = await api.post('/attempts', { practiceTestId: ids.test });
+      assert.equal(response.status, 201);
+      assert.equal(response.body.status, 'IN_PROGRESS');
+      assert.equal(response.body.mode, 'TEST');
+      assert.equal(response.body.timeLimitMinutes, 60);
+      assert.equal(new Date(response.body.deadlineAt).getTime() - new Date(response.body.startedAt).getTime(), 60 * 60_000);
+
+      const [, part2] = response.body.content.sections;
+      assert.equal(part2.groups[0].questions[0].number, 14);
+      assert.equal(part2.groups[0].questions[0].units, 2);
+      assert.equal(part2.groups[1].questions[0].number, 16);
+      assert.equal(response.body.content.sections[2].groups[0].questions.at(-1).number, 40);
+
+      const text = JSON.stringify(response.body);
+      assert.ok(!text.includes('answerData') && !text.includes('explanation'));
+      attemptId = response.body.id;
+    });
+
+    test('400 khi giờ sai khoảng hoặc gửi giờ cho section lẻ; 404 khi đề chưa công bố', async () => {
+      const bad = await api.post('/attempts', { practiceTestId: ids.test, timeLimitMinutes: 45 });
+      assert.equal(bad.status, 400);
+      assert.equal(bad.body.error.details[0].path, 'timeLimitMinutes');
+      assert.equal((await api.post('/attempts', { sectionId: ids.s1, timeLimitMinutes: 20 })).status, 400);
+      assert.equal((await api.post('/attempts', { practiceTestId: ids.draftTest })).status, 404);
+    });
+
+    test('bắt đầu lại cùng đề thì lượt dở cũ bị xóa', async () => {
+      const again = await api.post('/attempts', { practiceTestId: ids.test, timeLimitMinutes: 70 });
+      assert.equal(again.status, 201);
+      assert.equal((await api.get(`/attempts/${attemptId}`)).status, 404);
+      attemptId = again.body.id;
+
+      const reload = await api.get(`/attempts/${attemptId}`);
+      assert.equal(reload.body.status, 'IN_PROGRESS');
+      assert.equal(reload.body.timeLimitMinutes, 70);
+    });
+
+    test('400 khi câu trả lời sai hình dạng hoặc câu không thuộc đề, không lưu gì', async () => {
+      const [[firstTfng]] = await questionIdsOf(ids.s1);
+      const [[foreign]] = await questionIdsOf(ids.standalone);
+      const response = await api.post(`/attempts/${attemptId}/submit`, {
+        answers: [
+          { questionId: firstTfng, answer: { key: 'A' } },
+          { questionId: foreign, answer: { value: 'NO' } },
+        ],
+        annotations: [{ sectionId: ids.standalone, type: 'HIGHLIGHT', selectedText: 'x', anchor }],
+      });
+      assert.equal(response.status, 400);
+      const paths: string[] = response.body.error.details.map((detail: any) => detail.path);
+      assert.ok(paths.some((path) => path.startsWith('answers.0.answer')));
+      assert.ok(paths.includes('answers.1.questionId'));
+      assert.ok(paths.includes('annotations.0.sectionId'));
+      assert.equal(await prisma.practiceAnswer.count(), 0);
+    });
+
+    test('nộp bài: BE tự chấm, tính band Academic, lưu highlight và note', async () => {
+      const [[...tfng]] = await questionIdsOf(ids.s1);
+      const [[mcm], gaps] = await questionIdsOf(ids.s2);
+      const [headings] = await questionIdsOf(ids.s3);
+
+      const answers = [
+        ...tfng.map((questionId, index) => ({ questionId, answer: { value: index === 0 ? 'FALSE' : 'TRUE' } })),
+        { questionId: mcm, answer: { keys: ['A', 'B'] } },
+        { questionId: gaps[0], answer: { text: '  River   BANK ' } },
+        ...headings.map((questionId) => ({ questionId, answer: { key: 'i' } })),
+      ];
+      const response = await api.post(`/attempts/${attemptId}/submit`, {
+        answers,
+        annotations: [
+          { sectionId: ids.s1, type: 'HIGHLIGHT', selectedText: 'goalkeeper', anchor },
+          { sectionId: ids.s2, type: 'NOTE', selectedText: 'river', content: 'check paragraph B', anchor },
+        ],
+      });
+
+      assert.equal(response.status, 200);
+      assert.equal(response.body.status, 'SUBMITTED');
+      assert.equal(response.body.score, 28);
+      assert.equal(response.body.maxScore, 40);
+      assert.equal(response.body.band, 6.5);
+      assert.equal(response.body.annotations.length, 2);
+
+      const firstQuestion = response.body.content.sections[0].groups[0].questions[0];
+      assert.deepEqual(firstQuestion.answerData, { value: 'TRUE' });
+      assert.deepEqual(firstQuestion.yourAnswer, { value: 'FALSE' });
+      assert.equal(firstQuestion.score, 0);
+      assert.equal(firstQuestion.explanation, 'Paragraph A says so.');
+
+      const choose = response.body.content.sections[1].groups[0].questions[0];
+      assert.equal(choose.score, 1);
+      const blankGap = response.body.content.sections[1].groups[1].questions[1];
+      assert.equal(blankGap.yourAnswer, null);
+    });
+
+    test('409 khi nộp lại; người khác xem lượt làm thì 404', async () => {
+      const again = await api.post(`/attempts/${attemptId}/submit`, { answers: [], annotations: [] });
+      assert.equal(again.status, 409);
+      assert.equal(again.body.error.code, 'ATTEMPT_SUBMITTED');
+      assert.equal((await other.get(`/attempts/${attemptId}`)).status, 404);
+    });
+
+    test('sau khi nộp vẫn sửa được highlight và note (ghi đè cả danh sách)', async () => {
+      const invalid = await api.put(`/attempts/${attemptId}/annotations`, {
+        annotations: [{ sectionId: ids.s1, type: 'NOTE', selectedText: 'x', anchor }],
+      });
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.body.error.details[0].path, 'annotations.0.content');
+
+      const saved = await api.put(`/attempts/${attemptId}/annotations`, {
+        annotations: [{ sectionId: ids.s3, type: 'NOTE', selectedText: 'Origins', content: 'heading i', anchor }],
+      });
+      assert.equal(saved.status, 200);
+      assert.deepEqual(saved.body.annotations.map((annotation: any) => annotation.content), ['heading i']);
+
+      const review = await api.get(`/attempts/${attemptId}`);
+      assert.equal(review.body.annotations.length, 1);
+    });
+
+    test('lịch sử chỉ có lượt đã nộp của chính mình, lọc được theo chế độ', async () => {
+      const history = await api.get('/attempts');
+      assert.equal(history.body.total, 1);
+      assert.equal(history.body.items[0].mode, 'TEST');
+      assert.equal(history.body.items[0].target.title, 'Cambridge Test 1');
+      assert.equal((await api.get('/attempts?mode=SECTION')).body.total, 0);
+      assert.equal((await other.get('/attempts')).body.total, 0);
+    });
+  });
+
+  describe('Luồng section lẻ', () => {
+    let attemptId = '';
+
+    test('bắt đầu: không giới hạn giờ, số câu bắt đầu từ 1', async () => {
+      const response = await api.post('/attempts', { sectionId: ids.standalone });
+      assert.equal(response.status, 201);
+      assert.equal(response.body.mode, 'SECTION');
+      assert.equal(response.body.timeLimitMinutes, null);
+      assert.equal(response.body.deadlineAt, null);
+      assert.equal(response.body.content.sections[0].part, null);
+      assert.equal(response.body.content.sections[0].groups[0].questions[0].number, 1);
+      attemptId = response.body.id;
+    });
+
+    test('chưa nộp thì không sửa annotation qua PUT', async () => {
+      const response = await api.put(`/attempts/${attemptId}/annotations`, { annotations: [] });
+      assert.equal(response.status, 409);
+      assert.equal(response.body.error.code, 'ATTEMPT_IN_PROGRESS');
+    });
+
+    test('đề chuyển INACTIVE khi đang làm vẫn nộp được; không có band', async () => {
+      await prisma.practiceSection.update({ where: { id: ids.standalone }, data: { status: 'INACTIVE' } });
+      const [[claim], [twoLetters]] = await questionIdsOf(ids.standalone);
+
+      const tooMany = await api.post(`/attempts/${attemptId}/submit`, {
+        answers: [{ questionId: twoLetters, answer: { keys: ['A', 'B', 'C'] } }],
+        annotations: [],
+      });
+      assert.equal(tooMany.status, 400);
+
+      const response = await api.post(`/attempts/${attemptId}/submit`, {
+        answers: [
+          { questionId: claim, answer: { value: 'NO' } },
+          { questionId: twoLetters, answer: { keys: ['B', 'D'] } },
+        ],
+        annotations: [],
+      });
+      assert.equal(response.status, 200);
+      assert.equal(response.body.score, 2);
+      assert.equal(response.body.maxScore, 3);
+      assert.equal(response.body.band, null);
+
+      assert.equal((await api.post('/attempts', { sectionId: ids.standalone })).status, 404);
+      assert.equal((await api.get('/attempts?mode=SECTION')).body.items[0].target.part, null);
+    });
+  });
+}

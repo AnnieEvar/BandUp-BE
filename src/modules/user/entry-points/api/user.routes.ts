@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { AppError } from '../../../../shared/errors/app-error.js';
 import { authenticateAccessToken } from '../../../auth/entry-points/api/authentication.middleware.js';
 import { getMyProfile } from '../../domain/user.service.js';
 
@@ -8,8 +9,7 @@ userRouter.get('/me', authenticateAccessToken, async (_req, res) => {
   const user = await getMyProfile(res.locals.authUserId!);
 
   if (!user) {
-    res.status(401).json({ message: 'Account is no longer available' });
-    return;
+    throw new AppError(401, 'UNAUTHENTICATED', 'Account is no longer available');
   }
 
   res.json(user);

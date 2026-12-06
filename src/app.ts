@@ -10,6 +10,7 @@ import { authRouter } from './modules/auth/entry-points/api/auth.routes.js';
 import { practiceSectionRouter } from './modules/question-bank/entry-points/api/practice-section.routes.js';
 import { practiceTestRouter } from './modules/question-bank/entry-points/api/practice-test.routes.js';
 import { questionGroupRouter, questionRouter } from './modules/question-bank/entry-points/api/question.routes.js';
+import { practiceRouter } from './modules/practice/entry-points/api/practice.routes.js';
 
 export const app = express();
 
@@ -40,4 +41,5 @@ app.use('/api/v1/admin/practice-tests', practiceTestRouter);
 app.use('/api/v1/admin/practice-sections', practiceSectionRouter);
 app.use('/api/v1/admin/question-groups', questionGroupRouter);
 app.use('/api/v1/admin/questions', questionRouter);
+app.use('/api/v1/practice', authenticateAccessToken, requireRole(['STUDENT', 'TEACHER', 'ADMIN']), practiceRouter);
 app.use(errorHandler);

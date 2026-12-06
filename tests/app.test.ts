@@ -34,11 +34,17 @@ test('GET / returns the API status', async () => {
 });
 
 test('CSRF protection accepts safe methods and only trusted origins', async () => {
-  assert.equal((await request(app).get('/api/v1/users/me')).status, 401);
+  const anonymous = await request(app).get('/api/v1/users/me');
+  assert.equal(anonymous.status, 401);
+  assert.deepEqual(anonymous.body, {
+    error: { code: 'UNAUTHENTICATED', message: 'Access token is missing', details: [] },
+  });
 
   const missingOrigin = await request(app).post('/api/v1/auth/logout');
   assert.equal(missingOrigin.status, 403);
-  assert.deepEqual(missingOrigin.body, { message: 'Request origin is not allowed' });
+  assert.deepEqual(missingOrigin.body, {
+    error: { code: 'ORIGIN_NOT_ALLOWED', message: 'Request origin is not allowed', details: [] },
+  });
 
   const untrustedOrigin = await request(app)
     .post('/api/v1/auth/logout')
@@ -110,11 +116,17 @@ test('Register an active account, log in immediately, refresh and log out', asyn
     id: '1', email: credentials.email, role: 'STUDENT', status: 'ACTIVE',
   });
   assert.ok(await argon2.verify(users.get(credentials.email).passwordHash, credentials.password));
-  assert.equal((await register(credentials)).status, 409);
-  assert.equal((await authPost('/api/v1/auth/login')
-    .send({ ...credentials, password: 'wrong-password' })).status, 401);
-  assert.equal((await authPost('/api/v1/auth/login')
-    .send({ ...credentials, password: 'a'.repeat(129) })).status, 400);
+  const duplicate = await register(credentials);
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.body.error.code, 'EMAIL_TAKEN');
+  const wrongPassword = await authPost('/api/v1/auth/login')
+    .send({ ...credentials, password: 'wrong-password' });
+  assert.equal(wrongPassword.status, 401);
+  assert.equal(wrongPassword.body.error.code, 'INVALID_CREDENTIALS');
+  const tooLong = await authPost('/api/v1/auth/login')
+    .send({ ...credentials, password: 'a'.repeat(129) });
+  assert.equal(tooLong.status, 400);
+  assert.equal(tooLong.body.error.code, 'VALIDATION_FAILED');
 
   const login = await authPost('/api/v1/auth/login').send(credentials);
   assert.equal(login.status, 200);
@@ -253,7 +265,7 @@ test('Admin routes require an active account with a current ADMIN role', async (
         .set('Origin', trustedOrigin).set('Cookie', adminCookie);
       assert.equal(denied.status, 403);
       assert.deepEqual(denied.body, {
-        message: 'You do not have permission to perform this action',
+        error: { code: 'FORBIDDEN', message: 'You do not have permission to perform this action', details: [] },
       });
     }
     user.role = 'ADMIN';

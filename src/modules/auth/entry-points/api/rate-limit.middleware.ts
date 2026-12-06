@@ -6,7 +6,10 @@ export const authRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: {
-    message: 'Too many requests from this IP, please try again after 15 minutes',
+    error: {
+      code: 'RATE_LIMITED',
+      message: 'Too many requests from this IP, please try again after 15 minutes',
+      details: [],
+    },
   },
 });
-

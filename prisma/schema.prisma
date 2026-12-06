@@ -64,6 +64,20 @@ enum QuestionType {
   @@map("question_type")
 }
 
+enum PracticeAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+
+  @@map("practice_attempt_status")
+}
+
+enum AnnotationType {
+  HIGHLIGHT
+  NOTE
+
+  @@map("annotation_type")
+}
+
 model User {
   id           String     @id @default(uuid()) @db.Uuid
   email        String     @unique @db.VarChar(255)
@@ -75,6 +89,8 @@ model User {
   deletedAt    DateTime?  @map("deleted_at") @db.Timestamptz(3)
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  attempts PracticeAttempt[]
 
   @@map("users")
 }
@@ -90,6 +106,7 @@ model PracticeTest {
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   sections PracticeSection[]
+  attempts PracticeAttempt[]
 
   // A soft-deleted test is always INACTIVE (SQL CHECK).
   @@map("practice_tests")
@@ -110,6 +127,8 @@ model PracticeSection {
 
   practiceTest PracticeTest?   @relation(fields: [practiceTestId], references: [id], onDelete: Restrict)
   groups       QuestionGroup[]
+  attempts     PracticeAttempt[]
+  annotations  PracticeAnnotation[]
 
   // A section may live independently in the question bank. In that case,
   // practiceTestId and sectionOrder are both null. SQL constraints require
@@ -147,10 +166,73 @@ model Question {
   answerData    Json    @map("answer_data") @db.JsonB
   explanation   String? @db.Text
 
-  group QuestionGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  group   QuestionGroup    @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  answers PracticeAnswer[]
 
   // SQL CHECK enforces positive questionOrder; validate JSON by the group's type.
   @@unique([groupId, questionOrder])
   @@map("questions")
+}
+
+// One student attempt at a full test (practiceTestId) or a single section (sectionId).
+// SQL: exactly one target is set; SUBMITTED rows have submittedAt/score/maxScore;
+// a partial unique index allows one IN_PROGRESS attempt per user and target.
+model PracticeAttempt {
+  id               String                @id @default(uuid()) @db.Uuid
+  userId           String                @map("user_id") @db.Uuid
+  practiceTestId   String?               @map("practice_test_id") @db.Uuid
+  sectionId        String?               @map("section_id") @db.Uuid
+  status           PracticeAttemptStatus @default(IN_PROGRESS)
+  timeLimitMinutes Int?                  @map("time_limit_minutes")
+  startedAt        DateTime              @default(now()) @map("started_at") @db.Timestamptz(3)
+  submittedAt      DateTime?             @map("submitted_at") @db.Timestamptz(3)
+  score            Int?
+  maxScore         Int?                  @map("max_score")
+  band             Decimal?              @db.Decimal(2, 1)
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  practiceTest PracticeTest?        @relation(fields: [practiceTestId], references: [id], onDelete: Restrict)
+  section      PracticeSection?     @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  answers      PracticeAnswer[]
+  annotations  PracticeAnnotation[]
+
+  @@index([userId, submittedAt(sort: Desc)])
+  @@map("practice_attempts")
+}
+
+// A blank question has no row.
+model PracticeAnswer {
+  id         String @id @default(uuid()) @db.Uuid
+  attemptId  String @map("attempt_id") @db.Uuid
+  questionId String @map("question_id") @db.Uuid
+  answerData Json   @map("answer_data") @db.JsonB
+  score      Int
+
+  attempt  PracticeAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question        @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, questionId])
+  @@map("practice_answers")
+}
+
+// Highlight or note. anchor is produced by the FE (XPath + offsets); the BE only stores it.
+// SQL CHECK: a NOTE has content, a HIGHLIGHT does not.
+model PracticeAnnotation {
+  id           String         @id @default(uuid()) @db.Uuid
+  attemptId    String         @map("attempt_id") @db.Uuid
+  sectionId    String         @map("section_id") @db.Uuid
+  type         AnnotationType @map("annotation_type")
+  selectedText String         @map("selected_text") @db.Text
+  content      String?        @db.Text
+  anchor       Json           @db.JsonB
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  attempt PracticeAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  section PracticeSection @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+
+  @@index([attemptId])
+  @@map("practice_annotations")
 }
 
