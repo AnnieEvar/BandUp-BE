@@ -1,0 +1,2 @@
+# Migration checksums must not change between machines.
+*.sql text eol=lf
