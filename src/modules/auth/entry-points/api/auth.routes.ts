@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { AppError } from '../../../../shared/errors/app-error.js';
 import {
   loginUser,
   refreshAccessToken,
@@ -44,16 +45,12 @@ authRouter.post('/register', authRateLimiter, async (req, res) => {
     !isRegistrationEmail(email) ||
     !isRegistrationPassword(password)
   ) {
-    res.status(400).json({
-      message: 'A valid email and a password between 8 and 128 characters are required',
-    });
-    return;
+    throw new AppError(400, 'VALIDATION_FAILED', 'A valid email and a password between 8 and 128 characters are required');
   }
 
   const user = await registerUser(email, password);
   if (user === null) {
-    res.status(409).json({ message: 'A user with this email already exists' });
-    return;
+    throw new AppError(409, 'EMAIL_TAKEN', 'A user with this email already exists');
   }
 
   res.status(201).json(user);
@@ -62,14 +59,12 @@ authRouter.post('/register', authRateLimiter, async (req, res) => {
 authRouter.post('/login', authRateLimiter, async (req, res) => {
   const { email, password } = req.body ?? {};
   if (typeof email !== 'string' || email.length > 255 || !isLoginPassword(password)) {
-    res.status(400).json({ message: 'A valid email and password are required' });
-    return;
+    throw new AppError(400, 'VALIDATION_FAILED', 'A valid email and password are required');
   }
 
   const loginResult = await loginUser(email, password);
   if (loginResult === null) {
-    res.status(401).json({ message: 'Invalid email or password' });
-    return;
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
   }
 
   const { accessToken, refreshToken, ...user } = loginResult;
@@ -81,14 +76,12 @@ authRouter.post('/login', authRateLimiter, async (req, res) => {
 authRouter.post('/refresh', authRateLimiter, async (req, res) => {
   const refreshToken = getRefreshTokenCookie(req);
   if (!refreshToken) {
-    res.status(401).json({ message: 'Refresh token is missing' });
-    return;
+    throw new AppError(401, 'UNAUTHENTICATED', 'Refresh token is missing');
   }
 
   const accessToken = await refreshAccessToken(refreshToken);
   if (!accessToken) {
-    res.status(401).json({ message: 'Refresh token is invalid or has expired' });
-    return;
+    throw new AppError(401, 'UNAUTHENTICATED', 'Refresh token is invalid or has expired');
   }
 
   setAccessTokenCookie(res, accessToken);

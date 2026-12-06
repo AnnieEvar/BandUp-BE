@@ -115,21 +115,50 @@
             }
           },
           "400": {
-            "description": "Invalid request body.",
+            "description": "Invalid request body (VALIDATION_FAILED) or malformed JSON (INVALID_JSON).",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/ApiError"
                 },
                 "examples": {
                   "invalidInput": {
                     "value": {
-                      "message": "A valid email and a password between 8 and 128 characters are required"
+                      "error": {
+                        "code": "VALIDATION_FAILED",
+                        "message": "A valid email and a password between 8 and 128 characters are required",
+                        "details": []
+                      }
                     }
                   },
                   "invalidJson": {
                     "value": {
-                      "message": "Invalid JSON"
+                      "error": {
+                        "code": "INVALID_JSON",
+                        "message": "Request body is not valid JSON",
+                        "details": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The Origin header is missing or not trusted for a write (ORIGIN_NOT_ALLOWED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "originNotAllowed": {
+                    "value": {
+                      "error": {
+                        "code": "ORIGIN_NOT_ALLOWED",
+                        "message": "Request origin is not allowed",
+                        "details": []
+                      }
                     }
                   }
                 }
@@ -137,14 +166,43 @@
             }
           },
           "409": {
-            "description": "The normalized email is already registered.",
+            "description": "The normalized email is already registered (EMAIL_TAKEN).",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/ApiError"
                 },
-                "example": {
-                  "message": "A user with this email already exists"
+                "examples": {
+                  "emailTaken": {
+                    "value": {
+                      "error": {
+                        "code": "EMAIL_TAKEN",
+                        "message": "A user with this email already exists",
+                        "details": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many auth requests from this IP in 15 minutes (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "rateLimited": {
+                    "value": {
+                      "error": {
+                        "code": "RATE_LIMITED",
+                        "message": "Too many requests from this IP, please try again after 15 minutes",
+                        "details": []
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -211,21 +269,29 @@
             }
           },
           "400": {
-            "description": "Missing fields, incorrect field types or malformed JSON.",
+            "description": "Missing fields, incorrect field types (VALIDATION_FAILED) or malformed JSON (INVALID_JSON).",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/ApiError"
                 },
                 "examples": {
                   "missingCredentials": {
                     "value": {
-                      "message": "A valid email and password are required"
+                      "error": {
+                        "code": "VALIDATION_FAILED",
+                        "message": "A valid email and password are required",
+                        "details": []
+                      }
                     }
                   },
                   "invalidJson": {
                     "value": {
-                      "message": "Invalid JSON"
+                      "error": {
+                        "code": "INVALID_JSON",
+                        "message": "Request body is not valid JSON",
+                        "details": []
+                      }
                     }
                   }
                 }
@@ -233,14 +299,64 @@
             }
           },
           "401": {
-            "description": "Invalid credentials or account unavailable.",
+            "description": "Invalid credentials or account unavailable (INVALID_CREDENTIALS).",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/ApiError"
                 },
-                "example": {
-                  "message": "Invalid email or password"
+                "examples": {
+                  "invalidCredentials": {
+                    "value": {
+                      "error": {
+                        "code": "INVALID_CREDENTIALS",
+                        "message": "Invalid email or password",
+                        "details": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The Origin header is missing or not trusted for a write (ORIGIN_NOT_ALLOWED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "originNotAllowed": {
+                    "value": {
+                      "error": {
+                        "code": "ORIGIN_NOT_ALLOWED",
+                        "message": "Request origin is not allowed",
+                        "details": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many auth requests from this IP in 15 minutes (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "rateLimited": {
+                    "value": {
+                      "error": {
+                        "code": "RATE_LIMITED",
+                        "message": "Too many requests from this IP, please try again after 15 minutes",
+                        "details": []
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -295,21 +411,71 @@
             }
           },
           "401": {
-            "description": "Refresh cookie missing, invalid or expired, or account unavailable.",
+            "description": "Refresh cookie missing, invalid or expired, or account unavailable (UNAUTHENTICATED).",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/ApiError"
                 },
                 "examples": {
                   "missingCookie": {
                     "value": {
-                      "message": "Refresh token is missing"
+                      "error": {
+                        "code": "UNAUTHENTICATED",
+                        "message": "Refresh token is missing",
+                        "details": []
+                      }
                     }
                   },
                   "invalidTokenOrAccount": {
                     "value": {
-                      "message": "Refresh token is invalid or has expired"
+                      "error": {
+                        "code": "UNAUTHENTICATED",
+                        "message": "Refresh token is invalid or has expired",
+                        "details": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The Origin header is missing or not trusted for a write (ORIGIN_NOT_ALLOWED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "originNotAllowed": {
+                    "value": {
+                      "error": {
+                        "code": "ORIGIN_NOT_ALLOWED",
+                        "message": "Request origin is not allowed",
+                        "details": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many auth requests from this IP in 15 minutes (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "rateLimited": {
+                    "value": {
+                      "error": {
+                        "code": "RATE_LIMITED",
+                        "message": "Too many requests from this IP, please try again after 15 minutes",
+                        "details": []
+                      }
                     }
                   }
                 }
@@ -352,6 +518,27 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "The Origin header is missing or not trusted for a write (ORIGIN_NOT_ALLOWED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "originNotAllowed": {
+                    "value": {
+                      "error": {
+                        "code": "ORIGIN_NOT_ALLOWED",
+                        "message": "Request origin is not allowed",
+                        "details": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -391,26 +578,38 @@
             }
           },
           "401": {
-            "description": "Access cookie missing, malformed or expired, or account unavailable.",
+            "description": "Access cookie missing, malformed or expired, or account unavailable (UNAUTHENTICATED).",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/ApiError"
                 },
                 "examples": {
                   "missingCookie": {
                     "value": {
-                      "message": "Access token is missing"
+                      "error": {
+                        "code": "UNAUTHENTICATED",
+                        "message": "Access token is missing",
+                        "details": []
+                      }
                     }
                   },
                   "invalidToken": {
                     "value": {
-                      "message": "Access token is invalid or has expired"
+                      "error": {
+                        "code": "UNAUTHENTICATED",
+                        "message": "Access token is invalid or has expired",
+                        "details": []
+                      }
                     }
                   },
                   "unavailableAccount": {
                     "value": {
-                      "message": "Account is no longer available"
+                      "error": {
+                        "code": "UNAUTHENTICATED",
+                        "message": "Account is no longer available",
+                        "details": []
+                      }
                     }
                   }
                 }
@@ -2913,17 +3112,6 @@
           }
         }
       },
-      "Error": {
-        "type": "object",
-        "required": [
-          "message"
-        ],
-        "properties": {
-          "message": {
-            "type": "string"
-          }
-        }
-      },
       "RegisterRequest": {
         "type": "object",
         "required": [
@@ -3059,7 +3247,7 @@
         "required": [
           "error"
         ],
-        "description": "Error envelope for question-bank endpoints. Codes are listed in docs/specs/question-bank-api.md §1.2.",
+        "description": "Error envelope used by every endpoint. Codes are listed in docs/specs.",
         "properties": {
           "error": {
             "type": "object",
@@ -6020,14 +6208,18 @@
     },
     "responses": {
       "InternalServerError": {
-        "description": "An unexpected server or database error occurred.",
+        "description": "Unexpected server or database error (INTERNAL_ERROR).",
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/ApiError"
             },
             "example": {
-              "message": "An internal server error occurred"
+              "error": {
+                "code": "INTERNAL_ERROR",
+                "message": "An internal server error occurred",
+                "details": []
+              }
             }
           }
         }
