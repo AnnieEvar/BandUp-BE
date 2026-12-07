@@ -1,3 +1,4 @@
+import cors from 'cors';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import openapi from './docs/openapi.json' with { type: 'json' };
@@ -10,10 +11,13 @@ import { authRouter } from './modules/auth/entry-points/api/auth.routes.js';
 import { practiceSectionRouter } from './modules/question-bank/entry-points/api/practice-section.routes.js';
 import { practiceTestRouter } from './modules/question-bank/entry-points/api/practice-test.routes.js';
 import { questionGroupRouter, questionRouter } from './modules/question-bank/entry-points/api/question.routes.js';
-import { practiceRouter } from './modules/practice/entry-points/api/practice.routes.js';
+import { practiceAttemptRouter, practiceCatalogRouter } from './modules/practice/entry-points/api/practice.routes.js';
+import { env } from './config/env.js';
 
 export const app = express();
 
+// Number of proxies in front of Express (Render = 1), so req.ip is the client's IP.
+app.set('trust proxy', env.trustProxy);
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/', (_req, res) => {
@@ -33,6 +37,8 @@ app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(null, {
   },
 }));
 
+// The origins trusted for writes (CSRF) are also allowed to read responses (CORS).
+app.use('/api/v1', cors({ origin: [...env.trustedOrigins], credentials: true }));
 app.use('/api/v1', requireTrustedOrigin);
 app.use('/api/v1/users', userRouter);
 app.use('/api/v1/auth', authRouter);
@@ -41,5 +47,6 @@ app.use('/api/v1/admin/practice-tests', practiceTestRouter);
 app.use('/api/v1/admin/practice-sections', practiceSectionRouter);
 app.use('/api/v1/admin/question-groups', questionGroupRouter);
 app.use('/api/v1/admin/questions', questionRouter);
-app.use('/api/v1/practice', authenticateAccessToken, requireRole(['STUDENT', 'TEACHER', 'ADMIN']), practiceRouter);
+app.use('/api/v1/practice', practiceCatalogRouter);
+app.use('/api/v1/practice/attempts', authenticateAccessToken, requireRole(['STUDENT', 'TEACHER', 'ADMIN']), practiceAttemptRouter);
 app.use(errorHandler);

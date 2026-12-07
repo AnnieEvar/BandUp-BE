@@ -10,8 +10,8 @@ export const refreshCookieName = 'bandup_refresh';
 
 const accessCookieOptions: CookieOptions = {
   httpOnly: true,
-  secure: env.isProduction,
-  sameSite: 'lax',
+  secure: env.isProduction || env.cookieSameSite === 'none',
+  sameSite: env.cookieSameSite,
   path: '/api',
 };
 

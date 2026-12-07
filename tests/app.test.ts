@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import express from 'express';
 import request from 'supertest';
@@ -55,6 +56,42 @@ test('CSRF protection accepts safe methods and only trusted origins', async () =
     .post('/api/v1/auth/logout')
     .set('Origin', trustedOrigin);
   assert.equal(trusted.status, 200);
+});
+
+test('CORS lets only trusted origins read responses, with cookies', async () => {
+  const trusted = await request(app).get('/api/v1/users/me').set('Origin', trustedOrigin);
+  assert.equal(trusted.headers['access-control-allow-origin'], trustedOrigin);
+  assert.equal(trusted.headers['access-control-allow-credentials'], 'true');
+
+  const untrusted = await request(app).get('/api/v1/users/me').set('Origin', 'https://attacker.example');
+  assert.equal(untrusted.headers['access-control-allow-origin'], undefined);
+
+  const preflight = await request(app)
+    .options('/api/v1/auth/login')
+    .set('Origin', trustedOrigin)
+    .set('Access-Control-Request-Method', 'POST')
+    .set('Access-Control-Request-Headers', 'content-type');
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers['access-control-allow-origin'], trustedOrigin);
+});
+
+test('Invalid TRUST_PROXY or COOKIE_SAME_SITE stops the server from starting', () => {
+  const loadEnv = (extra: Record<string, string>) => spawnSync(
+    process.execPath,
+    ['--import', 'tsx', '--input-type=module', '-e', "await import('./src/config/env.ts')"],
+    { env: { ...process.env, TRUST_PROXY: '0', COOKIE_SAME_SITE: 'lax', ...extra }, encoding: 'utf8' },
+  );
+
+  assert.equal(loadEnv({}).status, 0);
+  assert.equal(loadEnv({ TRUST_PROXY: '1', COOKIE_SAME_SITE: 'none' }).status, 0);
+
+  const badProxy = loadEnv({ TRUST_PROXY: '-1' });
+  assert.notEqual(badProxy.status, 0);
+  assert.match(badProxy.stderr, /TRUST_PROXY must be/);
+
+  const badSameSite = loadEnv({ COOKIE_SAME_SITE: 'strict' });
+  assert.notEqual(badSameSite.status, 0);
+  assert.match(badSameSite.stderr, /COOKIE_SAME_SITE must be/);
 });
 
 // Admin question bank endpoints are covered by tests/question-bank.test.ts
