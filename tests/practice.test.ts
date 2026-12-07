@@ -17,10 +17,12 @@ if (!testDatabaseUrl) {
   process.env.JWT_REFRESH_SECRET ??= 'refresh-token-test-secret-longer-than-32-characters';
   process.env.TRUSTED_ORIGINS = 'http://localhost:3000';
 
-  const [{ app }, { prisma }, { createAccessToken }] = await Promise.all([
+  const [{ app }, { prisma }, { createAccessToken }, { changeTestStatus }, { changeSectionStatus }] = await Promise.all([
     import('../src/app.js'),
     import('../src/prisma.js'),
     import('../src/modules/auth/domain/token.service.js'),
+    import('../src/modules/question-bank/domain/practice-test.service.js'),
+    import('../src/modules/question-bank/domain/practice-section.service.js'),
   ]);
 
   const base = '/api/v1/practice';
@@ -350,6 +352,51 @@ if (!testDatabaseUrl) {
 
       assert.equal((await api.post('/attempts', { sectionId: ids.standalone })).status, 404);
       assert.equal((await api.get('/attempts?mode=SECTION')).body.items[0].target.part, null);
+    });
+  });
+
+  describe('chấm lại khi công bố lại', () => {
+    const scoreOf = (where: object) =>
+      prisma.practiceAttempt.findFirstOrThrow({ where: { status: 'SUBMITTED', ...where }, select: { id: true, score: true, maxScore: true, band: true } });
+
+    test('công bố lại bộ đề: điểm giảm theo đáp án mới, chấm cả lượt luyện riêng part; đề khác không đổi', async () => {
+      const [headings] = await questionIdsOf(ids.s3);
+      const started = await api.post('/attempts', { sectionId: ids.s3 });
+      await api.post(`/attempts/${started.body.id}/submit`, {
+        answers: headings.map((questionId) => ({ questionId, answer: { key: 'i' } })),
+        annotations: [],
+      });
+      assert.equal((await scoreOf({ sectionId: ids.s3 })).score, 14);
+
+      await changeTestStatus(ids.test, 'INACTIVE');
+      await prisma.question.updateMany({ where: { id: { in: headings.slice(0, 5) } }, data: { answerData: { key: 'ii' } } });
+      await changeTestStatus(ids.test, 'ACTIVE');
+
+      const full = await scoreOf({ practiceTestId: ids.test });
+      assert.equal(full.score, 23);
+      assert.equal(full.maxScore, 40);
+      assert.equal(Number(full.band), 6);
+
+      const part = await scoreOf({ sectionId: ids.s3 });
+      assert.equal(part.score, 9);
+      assert.equal(part.maxScore, 14);
+      assert.equal(part.band, null);
+
+      const review = await api.get(`/attempts/${full.id}`);
+      assert.equal(review.body.score, 23);
+      assert.equal(review.body.content.sections[2].groups[0].questions[0].score, 0);
+
+      assert.equal((await scoreOf({ sectionId: ids.standalone })).score, 2);
+    });
+
+    test('công bố lại section lẻ: điểm tăng theo đáp án mới', async () => {
+      const [, [twoLetters]] = await questionIdsOf(ids.standalone);
+      await prisma.question.update({ where: { id: twoLetters }, data: { answerData: { mode: 'MULTI_KEY', keys: ['B', 'D'] } } });
+      await changeSectionStatus(ids.standalone, 'ACTIVE');
+
+      const attempt = await scoreOf({ sectionId: ids.standalone });
+      assert.equal(attempt.score, 3);
+      assert.equal(attempt.maxScore, 3);
     });
   });
 }

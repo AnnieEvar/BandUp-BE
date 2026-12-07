@@ -1,5 +1,6 @@
 import type { PracticeSkill } from '../../../generated/prisma/enums.js';
 import { AppError } from '../../../shared/errors/app-error.js';
+import { regradeSection } from '../../practice/domain/regrade.js';
 import {
   deleteSectionForever,
   findSectionById,
@@ -112,6 +113,8 @@ export async function changeSectionStatus(id: string, status: 'ACTIVE' | 'INACTI
     throw new AppError(422, 'PUBLISH_REQUIREMENTS_NOT_MET', 'The section is not ready to publish', section.publishCheck.issues);
   }
 
+  // Regrade before going ACTIVE: if it fails the section stays INACTIVE and publishing again retries it.
+  if (status === 'ACTIVE') await regradeSection(id);
   await updateSection(id, { status });
   return getSection(id);
 }

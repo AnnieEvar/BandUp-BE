@@ -89,6 +89,45 @@ export async function saveSubmission(attemptId: string, result: SubmissionResult
   ]);
 }
 
+export type RegradeResult = {
+  attemptId: string;
+  score: number;
+  maxScore: number;
+  band: number | null;
+  answers: { id: string; score: number }[];
+};
+
+export async function findSubmittedAttempts(practiceTestId: string | null, sectionIds: string[]) {
+  const targets: Prisma.PracticeAttemptWhereInput[] = [{ sectionId: { in: sectionIds } }];
+  if (practiceTestId) targets.push({ practiceTestId });
+
+  return prisma.practiceAttempt.findMany({
+    where: { status: 'SUBMITTED', OR: targets },
+    select: {
+      id: true,
+      practiceTestId: true,
+      sectionId: true,
+      score: true,
+      maxScore: true,
+      answers: { select: { id: true, questionId: true, answerData: true, score: true } },
+    },
+  });
+}
+
+export async function saveRegrade(results: RegradeResult[]) {
+  return prisma.$transaction(
+    results.flatMap((result) => [
+      prisma.practiceAttempt.update({
+        where: { id: result.attemptId },
+        data: { score: result.score, maxScore: result.maxScore, band: result.band },
+      }),
+      ...result.answers.map((answer) =>
+        prisma.practiceAnswer.update({ where: { id: answer.id }, data: { score: answer.score } }),
+      ),
+    ]),
+  );
+}
+
 export async function replaceAnnotations(attemptId: string, annotations: AnnotationInput[]) {
   await prisma.$transaction([
     prisma.practiceAnnotation.deleteMany({ where: { attemptId } }),
