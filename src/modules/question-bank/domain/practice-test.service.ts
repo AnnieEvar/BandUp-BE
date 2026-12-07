@@ -1,5 +1,6 @@
 import type { PracticeSkill } from '../../../generated/prisma/enums.js';
 import { AppError } from '../../../shared/errors/app-error.js';
+import { regradeTest } from '../../practice/domain/regrade.js';
 import {
   deleteTestForever,
   findTestById,
@@ -77,6 +78,8 @@ export async function changeTestStatus(id: string, status: 'ACTIVE' | 'INACTIVE'
     throw new AppError(422, 'PUBLISH_REQUIREMENTS_NOT_MET', 'The test is not ready to publish', test.publishCheck.issues);
   }
 
+  // Regrade before going ACTIVE: if it fails the test stays INACTIVE and publishing again retries it.
+  if (status === 'ACTIVE') await regradeTest(id);
   await updateTestAndSectionsStatus(id, status);
   return getTest(id);
 }
