@@ -172,8 +172,18 @@ if (!testDatabaseUrl) {
       assert.equal((await api.get('/sections?part=5')).status, 400);
     });
 
-    test('401 khi chưa đăng nhập', async () => {
-      assert.equal((await request(app).get(`${base}/tests`)).status, 401);
+    test('khách chưa đăng nhập xem được danh mục nhưng không làm bài được', async () => {
+      const guest = request(app);
+      const tests = await guest.get(`${base}/tests`);
+      assert.equal(tests.status, 200);
+      assert.equal(tests.body.items.length, 1);
+      assert.equal((await guest.get(`${base}/tests/${ids.test}`)).status, 200);
+      assert.equal((await guest.get(`${base}/sections`)).status, 200);
+      assert.equal((await guest.get(`${base}/sections/${ids.s1}`)).status, 200);
+
+      assert.equal((await guest.get(`${base}/attempts`)).status, 401);
+      const start = await guest.post(`${base}/attempts`).set('Origin', origin).send({ practiceTestId: ids.test });
+      assert.equal(start.status, 401);
     });
   });
 

@@ -77,6 +77,26 @@ function readTrustedOrigins(nodeEnv: string, port: number): readonly string[] {
   return Object.freeze(origins);
 }
 
+function readTrustProxy(): number {
+  const value = Number(process.env.TRUST_PROXY?.trim() || 0);
+
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error('TRUST_PROXY must be a whole number of proxies (0 or more)');
+  }
+
+  return value;
+}
+
+function readCookieSameSite(): 'lax' | 'none' {
+  const value = process.env.COOKIE_SAME_SITE?.trim() || 'lax';
+
+  if (value !== 'lax' && value !== 'none') {
+    throw new Error('COOKIE_SAME_SITE must be "lax" or "none"');
+  }
+
+  return value;
+}
+
 const nodeEnv = process.env.NODE_ENV ?? 'development';
 const port = readPort();
 
@@ -90,4 +110,6 @@ export const env = Object.freeze({
   jwtIssuer: process.env.JWT_ISSUER?.trim() || 'bandup-api',
   jwtAudience: process.env.JWT_AUDIENCE?.trim() || 'bandup-web',
   trustedOrigins: readTrustedOrigins(nodeEnv, port),
+  trustProxy: readTrustProxy(),
+  cookieSameSite: readCookieSameSite(),
 });
