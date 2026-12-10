@@ -1,0 +1,16 @@
+node_modules
+dist
+src/generated
+.env
+.env.*
+!.env.example
+.git
+.github
+docs
+tests
+scripts
+*.log
+README.md
+compose.yaml
+Dockerfile
+.dockerignore
