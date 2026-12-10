@@ -33,3 +33,17 @@ jobs:
       - run: npm run build
       - run: npx prisma migrate deploy
       - run: npm test
+      - run: docker build -t bandup-be .
+      - name: Run the image and call the API
+        run: |
+          docker run -d --name api --network host \
+            -e DATABASE_URL -e JWT_ACCESS_SECRET -e JWT_REFRESH_SECRET -e TRUSTED_ORIGINS -e PORT=3000 \
+            -e R2_ACCOUNT_ID=ci -e R2_ACCESS_KEY_ID=ci -e R2_SECRET_ACCESS_KEY=ci \
+            -e R2_PUBLIC_BUCKET=ci -e R2_PUBLIC_URL=https://storage.example.test \
+            bandup-be
+          for i in $(seq 1 30); do
+            if curl -fs http://localhost:3000/; then exit 0; fi
+            sleep 1
+          done
+          docker logs api
+          exit 1
