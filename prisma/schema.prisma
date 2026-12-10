@@ -96,14 +96,15 @@ model User {
 }
 
 model PracticeTest {
-  id        String             @id @default(uuid()) @db.Uuid
-  skill     PracticeSkill
-  title     String             @db.VarChar(200)
-  topic     String?            @db.VarChar(100)
-  status    PracticeTestStatus @default(DRAFT)
-  deletedAt DateTime?          @map("deleted_at") @db.Timestamptz(3)
-  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id            String             @id @default(uuid()) @db.Uuid
+  skill         PracticeSkill
+  title         String             @db.VarChar(200)
+  topic         String?            @db.VarChar(100)
+  coverImageUrl String?            @map("cover_image_url") @db.Text
+  status        PracticeTestStatus @default(DRAFT)
+  deletedAt     DateTime?          @map("deleted_at") @db.Timestamptz(3)
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   sections PracticeSection[]
   attempts PracticeAttempt[]
@@ -120,12 +121,13 @@ model PracticeSection {
   title          String                @db.VarChar(200)
   contentText    String?               @map("content_text") @db.Text
   audioUrl       String?               @map("audio_url") @db.Text
+  coverImageUrl  String?               @map("cover_image_url") @db.Text
   status         PracticeSectionStatus @default(DRAFT)
   deletedAt      DateTime?             @map("deleted_at") @db.Timestamptz(3)
   createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  practiceTest PracticeTest?   @relation(fields: [practiceTestId], references: [id], onDelete: Restrict)
+  practiceTest PracticeTest?        @relation(fields: [practiceTestId], references: [id], onDelete: Restrict)
   groups       QuestionGroup[]
   attempts     PracticeAttempt[]
   annotations  PracticeAnnotation[]
@@ -235,4 +237,3 @@ model PracticeAnnotation {
   @@index([attemptId])
   @@map("practice_annotations")
 }
-

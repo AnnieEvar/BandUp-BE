@@ -15,6 +15,7 @@ type GroupForCount = { questionType: string; questions: { questionData: unknown;
 type SectionRow = {
   id: string;
   title: string;
+  coverImageUrl: string | null;
   skill: 'READING' | 'LISTENING';
   sectionOrder: number | null;
   practiceTest: { id: string; title: string } | null;
@@ -30,6 +31,7 @@ function toSectionSummary(section: SectionRow) {
     id: section.id,
     skill: section.skill,
     title: section.title,
+    coverImageUrl: section.coverImageUrl,
     part: section.sectionOrder,
     practiceTest: section.practiceTest,
     totalQuestions: countQuestions(section.groups),
@@ -60,6 +62,7 @@ export async function getTest(id: string) {
       id: section.id,
       part: section.sectionOrder,
       title: section.title,
+      coverImageUrl: section.coverImageUrl,
       totalQuestions: countQuestions(section.groups),
       questionTypes: questionTypesOf(section.groups),
     })),

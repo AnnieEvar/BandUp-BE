@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { parseInput } from '../../../../shared/validation/parse.js';
 import {
+  changeTestCover,
   changeTestStatus,
   createTest,
   deleteTest,
@@ -11,6 +12,7 @@ import {
   restoreTest,
 } from '../../domain/practice-test.service.js';
 import {
+  coverBody,
   createTestBody,
   editTestBody,
   listTestsQuery,
@@ -63,4 +65,10 @@ practiceTestRouter.delete('/:testId', async (req, res) => {
 practiceTestRouter.post('/:testId/restore', async (req, res) => {
   const { testId } = parseInput(testIdParams, req.params);
   res.json(await restoreTest(testId));
+});
+
+practiceTestRouter.put('/:testId/cover', async (req, res) => {
+  const { testId } = parseInput(testIdParams, req.params);
+  const { coverImageUrl } = parseInput(coverBody, req.body);
+  res.json(await changeTestCover(testId, coverImageUrl));
 });

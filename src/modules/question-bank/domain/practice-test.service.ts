@@ -1,5 +1,6 @@
 import type { PracticeSkill } from '../../../generated/prisma/enums.js';
 import { AppError } from '../../../shared/errors/app-error.js';
+import { checkMediaUrl } from '../../media/domain/media.service.js';
 import { regradeTest } from '../../practice/domain/regrade.js';
 import {
   deleteTestForever,
@@ -65,6 +66,16 @@ export async function editTest(id: string, changes: { title?: string; skill?: Pr
   }
 
   await updateTest(id, changes);
+  return getTest(id);
+}
+
+// Allowed in every status: a cover is not exam content.
+export async function changeTestCover(id: string, coverImageUrl: string | null) {
+  const test = await getTest(id);
+  checkNotDeleted(test);
+  await checkMediaUrl(coverImageUrl, 'IMAGE', 'coverImageUrl', test.coverImageUrl);
+
+  await updateTest(id, { coverImageUrl });
   return getTest(id);
 }
 

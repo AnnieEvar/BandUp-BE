@@ -1,5 +1,6 @@
 import { AppError } from '../../../shared/errors/app-error.js';
 import { parseInput } from '../../../shared/validation/parse.js';
+import { checkMediaUrl } from '../../media/domain/media.service.js';
 import {
   deleteGroup,
   deleteQuestion,
@@ -47,6 +48,7 @@ export async function editGroup(groupId: string, changes: Record<string, unknown
   }
 
   const newGroup = parseInput(groupSchema, { ...group.data, ...changes });
+  await checkMediaUrl(newGroup.imageUrl, 'IMAGE', 'imageUrl', group.data.imageUrl);
   await updateGroup(groupId, newGroup);
   return getSection(group.sectionId);
 }

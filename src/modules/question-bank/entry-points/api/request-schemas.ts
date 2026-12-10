@@ -5,7 +5,7 @@ const title = z.string().trim().min(1).max(200);
 const skill = z.enum(['READING', 'LISTENING']);
 const topic = z.string().trim().min(1).max(100).nullable();
 const contentText = z.string().trim().min(1).max(50_000).nullable();
-const audioUrl = z.url({ protocol: /^https$/ }).max(2048).nullable();
+const mediaUrl = z.url({ protocol: /^https$/ }).max(2048).nullable();
 const notEmpty = (body: object) => Object.keys(body).length > 0;
 
 export const testIdParams = z.object({ testId: z.uuid() });
@@ -32,6 +32,8 @@ export const listSectionsQuery = z.strictObject({
 
 export const statusBody = z.strictObject({ status: z.enum(['ACTIVE', 'INACTIVE']) });
 
+export const coverBody = z.strictObject({ coverImageUrl: mediaUrl });
+
 export const createTestBody = z.strictObject({ title, skill, topic: topic.optional() });
 
 export const editTestBody = z
@@ -44,7 +46,7 @@ export const createSectionBody = z.strictObject({
   title,
   skill,
   contentText: contentText.optional(),
-  audioUrl: audioUrl.optional(),
+  audioUrl: mediaUrl.optional(),
   groups: z.array(groupSchema).max(50).optional(),
 });
 
@@ -53,7 +55,7 @@ export const editSectionBody = z
     title: title.optional(),
     skill: skill.optional(),
     contentText: contentText.optional(),
-    audioUrl: audioUrl.optional(),
+    audioUrl: mediaUrl.optional(),
   })
   .refine(notEmpty, 'Send at least one field');
 
