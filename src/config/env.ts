@@ -97,6 +97,29 @@ function readCookieSameSite(): 'lax' | 'none' {
   return value;
 }
 
+function readObjectStorage(nodeEnv: string) {
+  const values = {
+    R2_ACCOUNT_ID: process.env.R2_ACCOUNT_ID?.trim(),
+    R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID?.trim(),
+    R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY?.trim(),
+    R2_PUBLIC_BUCKET: process.env.R2_PUBLIC_BUCKET?.trim(),
+    R2_PUBLIC_URL: process.env.R2_PUBLIC_URL?.trim().replace(/\/+$/, ''),
+  };
+  const missing = Object.keys(values).filter((name) => !values[name as keyof typeof values]);
+
+  if (missing.length === 5 && nodeEnv !== 'production') return null;
+  if (missing.length > 0) throw new Error(`Missing ${missing.join(', ')}`);
+
+  return {
+    accountId: values.R2_ACCOUNT_ID!,
+    accessKeyId: values.R2_ACCESS_KEY_ID!,
+    secretAccessKey: values.R2_SECRET_ACCESS_KEY!,
+    publicBucket: values.R2_PUBLIC_BUCKET!,
+    publicUrl: values.R2_PUBLIC_URL!,
+    privateBucket: process.env.R2_PRIVATE_BUCKET?.trim() || null,
+  };
+}
+
 const nodeEnv = process.env.NODE_ENV ?? 'development';
 const port = readPort();
 
@@ -112,4 +135,5 @@ export const env = Object.freeze({
   trustedOrigins: readTrustedOrigins(nodeEnv, port),
   trustProxy: readTrustProxy(),
   cookieSameSite: readCookieSameSite(),
+  objectStorage: readObjectStorage(nodeEnv),
 });

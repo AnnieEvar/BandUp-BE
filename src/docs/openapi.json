@@ -47,6 +47,10 @@
     {
       "name": "Practice",
       "description": "Student practice: browse ACTIVE tests and sections, take attempts, auto-grading, Academic band, history, highlights and notes."
+    },
+    {
+      "name": "Media",
+      "description": "Upload audio and images to file storage (MD-01). Admin only."
     }
   ],
   "security": [],
@@ -3055,6 +3059,258 @@
           }
         }
       }
+    },
+    "/api/v1/admin/uploads": {
+      "post": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "createUpload",
+        "summary": "[MD-01] Get a presigned URL to upload a file",
+        "description": "Does not receive the file. Returns a presigned PUT URL (5 minutes) and the public url of the future file. The browser uploads the file straight to storage, then sends `url` when saving the section, group or cover.\n\nRules: docs/specs/media-upload.md.",
+        "x-api-id": "MD-01",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadRequest"
+              },
+              "example": {
+                "kind": "AUDIO",
+                "contentType": "audio/mp4",
+                "size": 5159525
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/QbValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/QbUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/QbForbidden"
+          },
+          "503": {
+            "description": "Storage is not configured (STORAGE_NOT_CONFIGURED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/practice-tests/{testId}/cover": {
+      "put": {
+        "tags": [
+          "Practice Tests"
+        ],
+        "operationId": "changePracticeTestCover",
+        "summary": "[QB-26] Set or remove the cover image",
+        "description": "Allowed in every status (DRAFT, ACTIVE, INACTIVE): a cover is not exam content, so no regrading and no status change. Send null to remove the cover.\n\nRules: docs/specs/media-upload.md.",
+        "x-api-id": "QB-26",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoverRequest"
+              },
+              "example": {
+                "coverImageUrl": "https://pub-xxxx.r2.dev/images/3f2a9c1e-0000-4000-8000-000000000000.webp"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeTestDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/QbValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/QbUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/QbForbidden"
+          },
+          "404": {
+            "description": "Practice test not found (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Deleted (RESOURCE_DELETED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "MEDIA_INVALID: file missing, wrong type or too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "STORAGE_NOT_CONFIGURED or STORAGE_UNAVAILABLE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/practice-sections/{sectionId}/cover": {
+      "put": {
+        "tags": [
+          "Practice Sections"
+        ],
+        "operationId": "changePracticeSectionCover",
+        "summary": "[QB-27] Set or remove the cover image",
+        "description": "Allowed in every status (DRAFT, ACTIVE, INACTIVE): a cover is not exam content, so no regrading and no status change. Send null to remove the cover.\n\nRules: docs/specs/media-upload.md.",
+        "x-api-id": "QB-27",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SectionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoverRequest"
+              },
+              "example": {
+                "coverImageUrl": "https://pub-xxxx.r2.dev/images/3f2a9c1e-0000-4000-8000-000000000000.webp"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeSectionDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/QbValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/QbUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/QbForbidden"
+          },
+          "404": {
+            "description": "Practice section not found (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Deleted (RESOURCE_DELETED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "MEDIA_INVALID: file missing, wrong type or too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "STORAGE_NOT_CONFIGURED or STORAGE_UNAVAILABLE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4428,7 +4684,8 @@
           "deletedAt",
           "createdAt",
           "updatedAt",
-          "groupCount"
+          "groupCount",
+          "coverImageUrl"
         ],
         "properties": {
           "id": {
@@ -4476,6 +4733,11 @@
           "groupCount": {
             "type": "integer",
             "minimum": 0
+          },
+          "coverImageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Public URL of the cover image (uploaded via MD-01). null = no cover."
           }
         }
       },
@@ -4497,7 +4759,8 @@
           "publishCheck",
           "groups",
           "editMode",
-          "practiceTestId"
+          "practiceTestId",
+          "coverImageUrl"
         ],
         "properties": {
           "id": {
@@ -4550,7 +4813,7 @@
             "type": "string",
             "nullable": true,
             "pattern": "^https://",
-            "description": "https URL only."
+            "description": "Must be the url returned by MD-01 for a file of the right kind that exists in storage (400 if not our storage, 422 MEDIA_INVALID if missing / wrong type / too large)."
           },
           "totalUnits": {
             "type": "integer",
@@ -4574,6 +4837,11 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "coverImageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Public URL of the cover image (uploaded via MD-01). null = no cover."
           }
         }
       },
@@ -4588,7 +4856,8 @@
           "deletedAt",
           "createdAt",
           "updatedAt",
-          "sectionCount"
+          "sectionCount",
+          "coverImageUrl"
         ],
         "properties": {
           "id": {
@@ -4627,6 +4896,11 @@
           "sectionCount": {
             "type": "integer",
             "minimum": 0
+          },
+          "coverImageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Public URL of the cover image (uploaded via MD-01). null = no cover."
           }
         }
       },
@@ -4644,7 +4918,8 @@
           "totalUnits",
           "sections",
           "publishCheck",
-          "editMode"
+          "editMode",
+          "coverImageUrl"
         ],
         "properties": {
           "id": {
@@ -4696,6 +4971,11 @@
           },
           "editMode": {
             "$ref": "#/components/schemas/EditMode"
+          },
+          "coverImageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Public URL of the cover image (uploaded via MD-01). null = no cover."
           }
         }
       },
@@ -5138,7 +5418,8 @@
           "title",
           "topic",
           "totalQuestions",
-          "createdAt"
+          "createdAt",
+          "coverImageUrl"
         ],
         "properties": {
           "id": {
@@ -5164,6 +5445,11 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "coverImageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Public URL of the cover image (uploaded via MD-01). null = no cover."
           }
         }
       },
@@ -5174,7 +5460,8 @@
           "part",
           "title",
           "totalQuestions",
-          "questionTypes"
+          "questionTypes",
+          "coverImageUrl"
         ],
         "properties": {
           "id": {
@@ -5200,6 +5487,11 @@
             "items": {
               "$ref": "#/components/schemas/QuestionType"
             }
+          },
+          "coverImageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Public URL of the cover image (uploaded via MD-01). null = no cover."
           }
         }
       },
@@ -5237,7 +5529,8 @@
           "part",
           "practiceTest",
           "totalQuestions",
-          "questionTypes"
+          "questionTypes",
+          "coverImageUrl"
         ],
         "properties": {
           "id": {
@@ -5287,6 +5580,11 @@
             "items": {
               "$ref": "#/components/schemas/QuestionType"
             }
+          },
+          "coverImageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Public URL of the cover image (uploaded via MD-01). null = no cover."
           }
         }
       },
@@ -6174,6 +6472,84 @@
             "items": {
               "$ref": "#/components/schemas/Annotation"
             }
+          }
+        }
+      },
+      "UploadRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "contentType",
+          "size"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "AUDIO",
+              "IMAGE"
+            ]
+          },
+          "contentType": {
+            "type": "string",
+            "description": "AUDIO: audio/mpeg, audio/mp4. IMAGE: image/jpeg, image/png, image/webp (no SVG)."
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Bytes. AUDIO ≤ 30 MB, IMAGE ≤ 5 MB."
+          }
+        }
+      },
+      "UploadResponse": {
+        "type": "object",
+        "required": [
+          "uploadUrl",
+          "method",
+          "headers",
+          "url",
+          "expiresAt"
+        ],
+        "properties": {
+          "uploadUrl": {
+            "type": "string",
+            "description": "Presigned URL. PUT the file here within 5 minutes."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "PUT"
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Send exactly these headers with the PUT (they are signed)."
+          },
+          "url": {
+            "type": "string",
+            "description": "Public URL of the file: use it to preview and send it when saving (audioUrl, imageUrl, coverImageUrl)."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CoverRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "coverImageUrl"
+        ],
+        "properties": {
+          "coverImageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Must be the url returned by MD-01 for a file of the right kind that exists in storage (400 if not our storage, 422 MEDIA_INVALID if missing / wrong type / too large)."
           }
         }
       }

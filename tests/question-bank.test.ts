@@ -19,11 +19,18 @@ if (!testDatabaseUrl) {
   process.env.JWT_REFRESH_SECRET ??= 'refresh-token-test-secret-longer-than-32-characters';
   process.env.TRUSTED_ORIGINS = 'http://localhost:3000';
 
-  const [{ app }, { prisma }, { createAccessToken }] = await Promise.all([
+  const [{ app }, { prisma }, { createAccessToken }, { useStorageForTests }, { MemoryObjectStorage }] = await Promise.all([
     import('../src/app.js'),
     import('../src/prisma.js'),
     import('../src/modules/auth/domain/token.service.js'),
+    import('../src/shared/storage/storage.js'),
+    import('../src/shared/storage/memory-object-storage.js'),
   ]);
+
+  const files = new MemoryObjectStorage();
+  const audioKey = 'audio/00000000-0000-4000-8000-000000000001.mp3';
+  files.put(audioKey, 1000, 'audio/mpeg');
+  useStorageForTests(files);
 
   const base = '/api/v1/admin';
   const origin = 'http://localhost:3000';
@@ -204,7 +211,7 @@ if (!testDatabaseUrl) {
       const extra = await createReading('S4', [tfngGroup(1)]);
       assert.equal(errorCode(await api.put(`/practice-sections/${extra.body.id}/placement`, { practiceTestId: testId })), 'TEST_FULL');
 
-      const listening = await api.post('/practice-sections', { title: 'L', skill: 'LISTENING', audioUrl: 'https://cdn.example.test/a.mp3' });
+      const listening = await api.post('/practice-sections', { title: 'L', skill: 'LISTENING', audioUrl: files.publicUrl(audioKey) });
       assert.equal(errorCode(await api.put(`/practice-sections/${listening.body.id}/placement`, { practiceTestId: testId })), 'SKILL_MISMATCH');
 
       assert.equal(errorCode(await api.put(`/practice-sections/${sectionIds[0]}/status`, { status: 'ACTIVE' })), 'SECTION_ATTACHED');

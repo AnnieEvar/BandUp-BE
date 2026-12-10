@@ -17,6 +17,7 @@ const groupsForCount = {
 const sectionSummarySelect = {
   id: true,
   title: true,
+  coverImageUrl: true,
   skill: true,
   sectionOrder: true,
   practiceTest: { select: { id: true, title: true } },
@@ -61,7 +62,7 @@ export async function findActiveTests(filter: TestFilter, page: number, pageSize
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     skip: (page - 1) * pageSize,
     take: pageSize,
-    select: { id: true, skill: true, title: true, topic: true, createdAt: true },
+    select: { id: true, skill: true, title: true, topic: true, coverImageUrl: true, createdAt: true },
   });
   const total = await prisma.practiceTest.count({ where });
 
@@ -76,10 +77,11 @@ export async function findActiveTestById(id: string) {
       skill: true,
       title: true,
       topic: true,
+      coverImageUrl: true,
       createdAt: true,
       sections: {
         orderBy: { sectionOrder: 'asc' },
-        select: { id: true, title: true, sectionOrder: true, groups: groupsForCount },
+        select: { id: true, title: true, sectionOrder: true, coverImageUrl: true, groups: groupsForCount },
       },
     },
   });

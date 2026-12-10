@@ -1,5 +1,6 @@
 import type { PracticeSkill } from '../../../generated/prisma/enums.js';
 import { AppError } from '../../../shared/errors/app-error.js';
+import { checkMediaUrl } from '../../media/domain/media.service.js';
 import { regradeSection } from '../../practice/domain/regrade.js';
 import {
   deleteSectionForever,
@@ -71,6 +72,11 @@ export async function getSection(id: string) {
 
 export async function createSection(input: SectionInfo & { title: string; skill: PracticeSkill; groups?: GroupInput[] }) {
   checkSkillContent(input.skill, input.contentText, input.audioUrl);
+  await checkMediaUrl(input.audioUrl, 'AUDIO', 'audioUrl');
+  const groups = input.groups ?? [];
+  for (let index = 0; index < groups.length; index++) {
+    await checkMediaUrl(groups[index].imageUrl, 'IMAGE', `groups.${index}.imageUrl`);
+  }
 
   const section = await insertSection(
     { title: input.title, skill: input.skill, contentText: input.contentText ?? null, audioUrl: input.audioUrl ?? null },
@@ -94,6 +100,7 @@ export async function editSection(id: string, changes: SectionInfo) {
 
   const after = { ...section, ...changes };
   checkSkillContent(after.skill, after.contentText, after.audioUrl);
+  await checkMediaUrl(changes.audioUrl, 'AUDIO', 'audioUrl', section.audioUrl);
 
   await updateSection(id, changes);
   return getSection(id);
@@ -194,7 +201,18 @@ export async function addGroup(sectionId: string, group: GroupInput) {
   const section = await getSection(sectionId);
   checkNotDeleted(section);
   checkCanEdit(section.editMode, 'structure');
+  await checkMediaUrl(group.imageUrl, 'IMAGE', 'imageUrl');
 
   await insertGroup(sectionId, group, section.groups.length + 1);
   return getSection(sectionId);
+}
+
+// Allowed in every status: a cover is not exam content.
+export async function changeSectionCover(id: string, coverImageUrl: string | null) {
+  const section = await getSection(id);
+  checkNotDeleted(section);
+  await checkMediaUrl(coverImageUrl, 'IMAGE', 'coverImageUrl', section.coverImageUrl);
+
+  await updateSection(id, { coverImageUrl });
+  return getSection(id);
 }

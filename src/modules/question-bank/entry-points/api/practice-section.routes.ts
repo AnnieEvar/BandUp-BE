@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { parseInput } from '../../../../shared/validation/parse.js';
 import {
   addGroup,
+  changeSectionCover,
   changeSectionStatus,
   createSection,
   deleteSection,
@@ -13,6 +14,7 @@ import {
   restoreSection,
 } from '../../domain/practice-section.service.js';
 import {
+  coverBody,
   createSectionBody,
   editSectionBody,
   groupBody,
@@ -79,4 +81,10 @@ practiceSectionRouter.post('/:sectionId/groups', async (req, res) => {
   const { sectionId } = parseInput(sectionIdParams, req.params);
   const body = parseInput(groupBody, req.body);
   res.status(201).json(await addGroup(sectionId, body));
+});
+
+practiceSectionRouter.put('/:sectionId/cover', async (req, res) => {
+  const { sectionId } = parseInput(sectionIdParams, req.params);
+  const { coverImageUrl } = parseInput(coverBody, req.body);
+  res.json(await changeSectionCover(sectionId, coverImageUrl));
 });
