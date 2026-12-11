@@ -1,7 +1,8 @@
 import cors from 'cors';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
-import openapi from './docs/openapi.json' with { type: 'json' };
+import { openapiDocument } from './docs/openapi.js';
+import { checkResponses } from './middlewares/response-check.middleware.js';
 import { authenticateAccessToken } from './modules/auth/entry-points/api/authentication.middleware.js';
 import { requireRole } from './modules/auth/entry-points/api/authorization.middleware.js';
 import { requireTrustedOrigin } from './modules/auth/entry-points/api/csrf.middleware.js';
@@ -20,13 +21,14 @@ export const app = express();
 // Number of proxies in front of Express (Render = 1), so req.ip is the client's IP.
 app.set('trust proxy', env.trustProxy);
 app.use(express.json({ limit: '1mb' }));
+if (!env.isProduction) app.use(checkResponses);
 
 app.get('/', (_req, res) => {
   res.json({ message: 'BandUp API is running' });
 });
 
 app.get('/openapi.json', (_req, res) => {
-  res.json(openapi);
+  res.json(openapiDocument);
 });
 
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(null, {
@@ -50,5 +52,5 @@ app.use('/api/v1/admin/question-groups', questionGroupRouter);
 app.use('/api/v1/admin/questions', questionRouter);
 app.use('/api/v1/admin/uploads', mediaRouter);
 app.use('/api/v1/practice', practiceCatalogRouter);
-app.use('/api/v1/practice/attempts', authenticateAccessToken, requireRole(['STUDENT', 'TEACHER', 'ADMIN']), practiceAttemptRouter);
+app.use('/api/v1/practice/attempts', authenticateAccessToken, requireRole(['STUDENT']), practiceAttemptRouter);
 app.use(errorHandler);

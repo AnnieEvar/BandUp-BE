@@ -12,6 +12,7 @@ if (!testDatabaseUrl) {
   test('media integration tests', { skip: 'TEST_DATABASE_URL is not set' }, () => {});
 } else {
   process.env.DATABASE_URL = testDatabaseUrl;
+  process.env.NODE_ENV = 'test';
   process.env.JWT_ACCESS_SECRET ??= 'access-token-test-secret-longer-than-32-characters';
   process.env.JWT_REFRESH_SECRET ??= 'refresh-token-test-secret-longer-than-32-characters';
   process.env.TRUSTED_ORIGINS = 'http://localhost:3000';

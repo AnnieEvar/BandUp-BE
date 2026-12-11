@@ -15,11 +15,12 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   }
 
   // express.json() báo body không phải JSON hoặc quá lớn.
-  if (error?.type === 'entity.parse.failed') {
+  const bodyError = (error as { type?: string } | undefined)?.type;
+  if (bodyError === 'entity.parse.failed') {
     sendError(res, 400, 'INVALID_JSON', 'Request body is not valid JSON');
     return;
   }
-  if (error?.type === 'entity.too.large') {
+  if (bodyError === 'entity.too.large') {
     sendError(res, 413, 'PAYLOAD_TOO_LARGE', 'Request body is too large');
     return;
   }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import express from 'express';
 import request from 'supertest';
@@ -7,6 +8,7 @@ import * as argon2 from 'argon2';
 import { decodeJwt, SignJWT } from 'jose';
 
 process.env.DATABASE_URL ??= 'postgresql://test:test@localhost:5432/test';
+process.env.NODE_ENV = 'test';
 process.env.JWT_ACCESS_SECRET = 'access-token-test-secret-longer-than-32-characters';
 process.env.JWT_REFRESH_SECRET = 'refresh-token-test-secret-longer-than-32-characters';
 process.env.TRUSTED_ORIGINS = 'http://localhost:3000';
@@ -133,7 +135,8 @@ test('Register an active account, log in immediately, refresh and log out', asyn
     }
 
     const user = {
-      ...data, id: String(users.size + 1), role: 'STUDENT',
+      ...data, id: randomUUID(), role: 'STUDENT',
+      displayName: null, avatarUrl: null, createdAt: new Date(), updatedAt: new Date(),
       deletedAt: null,
     };
     users.set(user.email, user);
@@ -150,7 +153,7 @@ test('Register an active account, log in immediately, refresh and log out', asyn
   const response = await register({ ...credentials, email: ' STUDENT@example.com ', role: 'ADMIN' });
   assert.equal(response.status, 201);
   assert.deepEqual(response.body, {
-    id: '1', email: credentials.email, role: 'STUDENT', status: 'ACTIVE',
+    id: users.get(credentials.email).id, email: credentials.email, role: 'STUDENT', status: 'ACTIVE',
   });
   assert.ok(await argon2.verify(users.get(credentials.email).passwordHash, credentials.password));
   const duplicate = await register(credentials);
@@ -265,8 +268,9 @@ test('Admin routes require an active account with a current ADMIN role', async (
   // Mount a test-only handler after the real app's admin guard.
   const protectedApp = express();
   protectedApp.use(app);
+  // This route exists only in the test, so it skips the docs check by not using res.json.
   protectedApp.all('/api/v1/admin/authorization-test', (_req, res) => {
-    res.json({ userId: res.locals.authUserId });
+    res.type('json').send(JSON.stringify({ userId: res.locals.authUserId }));
   });
 
   const adminToken = await createAccessToken(user.id);

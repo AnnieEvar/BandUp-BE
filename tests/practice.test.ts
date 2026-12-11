@@ -13,6 +13,7 @@ if (!testDatabaseUrl) {
   test('practice integration tests', { skip: 'TEST_DATABASE_URL is not set' }, () => {});
 } else {
   process.env.DATABASE_URL = testDatabaseUrl;
+  process.env.NODE_ENV = 'test';
   process.env.JWT_ACCESS_SECRET ??= 'access-token-test-secret-longer-than-32-characters';
   process.env.JWT_REFRESH_SECRET ??= 'refresh-token-test-secret-longer-than-32-characters';
   process.env.TRUSTED_ORIGINS = 'http://localhost:3000';
@@ -27,7 +28,7 @@ if (!testDatabaseUrl) {
 
   const base = '/api/v1/practice';
   const origin = 'http://localhost:3000';
-  const emails = ['pr-student@example.test', 'pr-other@example.test'];
+  const emails = ['pr-student@example.test', 'pr-other@example.test', 'pr-admin@example.test'];
 
   const as = (cookie: string) => ({
     get: (path: string) => request(app).get(base + path).set('Cookie', cookie),
@@ -407,6 +408,64 @@ if (!testDatabaseUrl) {
       const attempt = await scoreOf({ sectionId: ids.standalone });
       assert.equal(attempt.score, 3);
       assert.equal(attempt.maxScore, 3);
+    });
+  });
+
+  describe('chỉ STUDENT làm bài; danh mục kèm lượt nộp gần nhất', () => {
+    test('ADMIN bị chặn ở API làm bài nhưng vẫn xem được danh mục', async () => {
+      const admin = await prisma.user.create({ data: { email: emails[2], passwordHash: 'x', role: 'ADMIN' } });
+      const asAdmin = as(`bandup_access=${await createAccessToken(admin.id)}`);
+
+      const start = await asAdmin.post('/attempts', { practiceTestId: ids.test });
+      assert.equal(start.status, 403);
+      assert.equal(start.body.error.code, 'FORBIDDEN');
+      assert.equal((await asAdmin.get('/attempts')).status, 403);
+      assert.equal((await asAdmin.get('/tests')).status, 200);
+    });
+
+    test('bộ đề hiện band của lượt full test đã nộp gần nhất', async () => {
+      const full = await prisma.practiceAttempt.findFirstOrThrow({ where: { practiceTestId: ids.test, status: 'SUBMITTED' } });
+      const expected = { id: full.id, band: 6, submittedAt: full.submittedAt!.toISOString() };
+
+      assert.deepEqual((await api.get('/tests')).body.items[0].myLastAttempt, expected);
+      assert.deepEqual((await api.get(`/tests/${ids.test}`)).body.myLastAttempt, expected);
+    });
+
+    test('section chỉ tính lượt luyện riêng, bỏ qua lượt dở, lấy lượt nộp mới nhất', async () => {
+      const sections = async () => {
+        const items = (await api.get('/sections')).body.items;
+        return Object.fromEntries(items.map((section: any) => [section.id, section.myLastAttempt]));
+      };
+
+      let byId = await sections();
+      assert.equal(byId[ids.s1], null);
+      assert.equal(byId[ids.s3].score, 9);
+      assert.equal(byId[ids.s3].maxScore, 14);
+      assert.equal(byId[ids.s3].band, undefined);
+
+      const [headings] = await questionIdsOf(ids.s3);
+      const retry = await api.post('/attempts', { sectionId: ids.s3 });
+      assert.equal((await sections())[ids.s3].score, 9);
+
+      await api.post(`/attempts/${retry.body.id}/submit`, {
+        answers: headings.map((questionId) => ({ questionId, answer: { key: 'ii' } })),
+        annotations: [],
+      });
+      byId = await sections();
+      assert.equal(byId[ids.s3].id, retry.body.id);
+      assert.equal(byId[ids.s3].score, 5);
+      assert.deepEqual((await api.get(`/sections/${ids.s3}`)).body.myLastAttempt, byId[ids.s3]);
+    });
+
+    test('khách, cookie hỏng và học viên khác đều nhận myLastAttempt = null', async () => {
+      const guest = await request(app).get(`${base}/tests`);
+      assert.equal(guest.body.items[0].myLastAttempt, null);
+
+      const broken = await as('bandup_access=not-a-token').get(`/sections/${ids.s3}`);
+      assert.equal(broken.status, 200);
+      assert.equal(broken.body.myLastAttempt, null);
+
+      assert.equal((await other.get(`/tests/${ids.test}`)).body.myLastAttempt, null);
     });
   });
 }

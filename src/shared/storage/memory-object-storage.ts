@@ -9,19 +9,19 @@ export class MemoryObjectStorage implements ObjectStorage {
     this.files.set(key, { key, size, contentType });
   }
 
-  async createUploadUrl(key: string) {
-    return `${this.publicBaseUrl}/upload/${key}`;
+  createUploadUrl(key: string) {
+    return Promise.resolve(`${this.publicBaseUrl}/upload/${key}`);
   }
 
-  async createDownloadUrl(key: string) {
-    return `${this.publicBaseUrl}/download/${key}`;
+  createDownloadUrl(key: string) {
+    return Promise.resolve(`${this.publicBaseUrl}/download/${key}`);
   }
 
   publicUrl(key: string) {
     return `${this.publicBaseUrl}/${key}`;
   }
 
-  async head(key: string) {
-    return this.files.get(key) ?? null;
+  head(key: string) {
+    return Promise.resolve(this.files.get(key) ?? null);
   }
 }
