@@ -32,8 +32,8 @@ export class S3ObjectStorage implements ObjectStorage {
     try {
       const result = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
       return { key, size: result.ContentLength ?? 0, contentType: result.ContentType ?? '' };
-    } catch (error: any) {
-      if (error?.$metadata?.httpStatusCode === 404) return null;
+    } catch (error) {
+      if ((error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) return null;
       throw error;
     }
   }

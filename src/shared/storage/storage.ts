@@ -20,7 +20,7 @@ export let publicStorage: ObjectStorage | null = client && config
   ? new S3ObjectStorage(client, config.publicBucket, config.publicUrl)
   : null;
 
-export let privateStorage: ObjectStorage | null = client && config?.privateBucket
+export const privateStorage: ObjectStorage | null = client && config?.privateBucket
   ? new S3ObjectStorage(client, config.privateBucket)
   : null;
 

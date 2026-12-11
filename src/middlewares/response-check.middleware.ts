@@ -7,12 +7,13 @@ type Documented = Record<string, Record<string, { responses?: Record<string, { c
 
 // Express path "/api/v1/practice/tests/:testId" → OpenAPI path "/api/v1/practice/tests/{testId}".
 function openapiPath(req: Request) {
-  const path = `${req.baseUrl}${req.route?.path ?? ''}`.replace(/:(\w+)/g, '{$1}');
+  const routePath = (req.route as { path?: string } | undefined)?.path ?? '';
+  const path = `${req.baseUrl}${routePath}`.replace(/:(\w+)/g, '{$1}');
   return path.length > 1 ? path.replace(/\/$/, '') : '/';
 }
 
 function findProblem(req: Request, status: number, body: unknown) {
-  const sent = JSON.parse(JSON.stringify(body));
+  const sent: unknown = JSON.parse(JSON.stringify(body));
 
   if (status >= 400) {
     return apiError.safeParse(sent).success ? null : 'the error does not match ApiError';
