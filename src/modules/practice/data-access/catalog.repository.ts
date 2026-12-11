@@ -131,3 +131,25 @@ export async function findSectionContent(id: string) {
     select: { ...sectionContentSelect, status: true, deletedAt: true },
   });
 }
+
+const lastAttemptSelect = { id: true, score: true, maxScore: true, band: true, submittedAt: true } as const;
+
+// One row per test: the user's newest SUBMITTED full-test attempt.
+export async function findLastTestAttempts(userId: string, testIds: string[]) {
+  return prisma.practiceAttempt.findMany({
+    where: { userId, status: 'SUBMITTED', practiceTestId: { in: testIds } },
+    orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
+    distinct: ['practiceTestId'],
+    select: { ...lastAttemptSelect, practiceTestId: true },
+  });
+}
+
+// One row per section: the user's newest SUBMITTED section-practice attempt (full tests are not counted).
+export async function findLastSectionAttempts(userId: string, sectionIds: string[]) {
+  return prisma.practiceAttempt.findMany({
+    where: { userId, status: 'SUBMITTED', sectionId: { in: sectionIds } },
+    orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
+    distinct: ['sectionId'],
+    select: { ...lastAttemptSelect, sectionId: true },
+  });
+}

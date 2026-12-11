@@ -22,3 +22,11 @@ export const authenticateAccessToken: RequestHandler = async (
   res.locals.authUserId = userId;
   next();
 };
+
+// For public pages: a valid cookie identifies the user, anything else is treated as a guest.
+export const readAccessTokenIfPresent: RequestHandler = async (req, res, next) => {
+  const token = getAccessTokenCookie(req);
+  const userId = token ? await verifyAccessToken(token) : null;
+  if (userId) res.locals.authUserId = userId;
+  next();
+};

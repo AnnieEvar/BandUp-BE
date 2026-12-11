@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { parseInput } from '../../../../shared/validation/parse.js';
+import { readAccessTokenIfPresent } from '../../../auth/entry-points/api/authentication.middleware.js';
 import {
   editAnnotations,
   getAttempt,
@@ -21,29 +22,31 @@ import {
 } from './request-schemas.js';
 
 // Catalog: open to guests. It shows titles, parts and counts only; content comes with an attempt.
+// A logged-in user also gets their latest submitted attempt (myLastAttempt).
 export const practiceCatalogRouter = Router();
+practiceCatalogRouter.use(['/tests', '/sections'], readAccessTokenIfPresent);
 
 // Attempts: mounted behind authentication in app.ts.
 export const practiceAttemptRouter = Router();
 
 practiceCatalogRouter.get('/tests', async (req, res) => {
   const { page, pageSize, ...filter } = parseInput(listTestsQuery, req.query);
-  res.json(await listTests(filter, page, pageSize));
+  res.json(await listTests(filter, page, pageSize, res.locals.authUserId));
 });
 
 practiceCatalogRouter.get('/tests/:testId', async (req, res) => {
   const { testId } = parseInput(testIdParams, req.params);
-  res.json(await getTest(testId));
+  res.json(await getTest(testId, res.locals.authUserId));
 });
 
 practiceCatalogRouter.get('/sections', async (req, res) => {
   const { page, pageSize, ...filter } = parseInput(listSectionsQuery, req.query);
-  res.json(await listSections(filter, page, pageSize));
+  res.json(await listSections(filter, page, pageSize, res.locals.authUserId));
 });
 
 practiceCatalogRouter.get('/sections/:sectionId', async (req, res) => {
   const { sectionId } = parseInput(sectionIdParams, req.params);
-  res.json(await getSection(sectionId));
+  res.json(await getSection(sectionId, res.locals.authUserId));
 });
 
 practiceAttemptRouter.post('/', async (req, res) => {

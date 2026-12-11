@@ -50,5 +50,5 @@ app.use('/api/v1/admin/question-groups', questionGroupRouter);
 app.use('/api/v1/admin/questions', questionRouter);
 app.use('/api/v1/admin/uploads', mediaRouter);
 app.use('/api/v1/practice', practiceCatalogRouter);
-app.use('/api/v1/practice/attempts', authenticateAccessToken, requireRole(['STUDENT', 'TEACHER', 'ADMIN']), practiceAttemptRouter);
+app.use('/api/v1/practice/attempts', authenticateAccessToken, requireRole(['STUDENT']), practiceAttemptRouter);
 app.use(errorHandler);
