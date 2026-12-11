@@ -21,7 +21,7 @@ const mapOptions = z.strictObject({
 const plainGroup = { imageUrl: httpsUrl.nullish(), sharedOptions: z.null().optional() };
 const matchingGroup = { imageUrl: httpsUrl.nullish(), sharedOptions };
 const mapGroup = { imageUrl: httpsUrl, sharedOptions: mapOptions };
-const otherGroup = { imageUrl: httpsUrl.nullish(), sharedOptions: z.record(z.string(), z.json()).nullish() };
+const otherGroup = { imageUrl: httpsUrl.nullish(), sharedOptions: z.record(z.string(), z.unknown()).nullish() };
 
 const otherAnswer = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('SINGLE_KEY'), key }),
@@ -46,26 +46,47 @@ function group<Type extends string, Fields extends z.ZodRawShape, Question exten
   return z.strictObject({
     questionType: z.literal(questionType),
     instruction: text(5000),
-    content: z.json().nullish(),
+    content: z.unknown().optional().meta({ description: 'Display-only JSON (table, summary…), or null. Not used for grading.' }),
     ...fields,
     questions: z.array(questionSchema).max(100).default([]),
   });
 }
 
+const tfngQuestion = question(noData, z.strictObject({ value: z.enum(['TRUE', 'FALSE', 'NOT_GIVEN']) }))
+  .meta({ id: 'TfngQuestionInput', description: 'TRUE_FALSE_NOT_GIVEN. Counts as 1.' });
+const ynngQuestion = question(noData, z.strictObject({ value: z.enum(['YES', 'NO', 'NOT_GIVEN']) }))
+  .meta({ id: 'YnngQuestionInput', description: 'YES_NO_NOT_GIVEN. Counts as 1.' });
+const singleChoiceQuestion = question(z.strictObject({ options: z.array(option).min(2).max(10) }), answerKey)
+  .meta({ id: 'McSingleQuestionInput', description: 'MULTIPLE_CHOICE_SINGLE. answerData.key is one of the options. Counts as 1.' });
+const multipleChoiceQuestion = question(
+  z.strictObject({ options: z.array(option).min(3).max(10), selectCount: z.int().min(2).max(9) }),
+  z.strictObject({ keys: z.array(key).min(2).max(9) }),
+).meta({
+  id: 'McMultipleQuestionInput',
+  description: '"Choose TWO letters". selectCount < options; keys.length = selectCount. Counts as selectCount.',
+});
+const sharedKeyQuestion = question(noData, answerKey)
+  .meta({ id: 'KeyMatchQuestionInput', description: 'MATCHING_* or MAP_DIAGRAM. answerData.key is one of the group sharedOptions. Counts as 1.' });
+const gapQuestion = question(noData, z.strictObject({ accepted }))
+  .meta({ id: 'GapFillingQuestionInput', description: 'GAP_FILLING. Grading ignores case and extra spaces. Counts as 1.' });
+const otherQuestion = question(z.record(z.string(), z.unknown()), otherAnswer)
+  .meta({ id: 'OtherQuestionInput', description: 'OTHER. Counts as 1, or keys.length for MULTI_KEY.' });
+
+export const questionInput = z
+  .union([tfngQuestion, ynngQuestion, singleChoiceQuestion, multipleChoiceQuestion, sharedKeyQuestion, gapQuestion, otherQuestion])
+  .meta({ id: 'QuestionInput', description: 'The questionType of the target group decides which shape applies.' });
+
 const groupTypes = z.discriminatedUnion('questionType', [
-  group('TRUE_FALSE_NOT_GIVEN', plainGroup, question(noData, z.strictObject({ value: z.enum(['TRUE', 'FALSE', 'NOT_GIVEN']) }))),
-  group('YES_NO_NOT_GIVEN', plainGroup, question(noData, z.strictObject({ value: z.enum(['YES', 'NO', 'NOT_GIVEN']) }))),
-  group('MULTIPLE_CHOICE_SINGLE', plainGroup, question(z.strictObject({ options: z.array(option).min(2).max(10) }), answerKey)),
-  group('MULTIPLE_CHOICE_MULTIPLE', plainGroup, question(
-    z.strictObject({ options: z.array(option).min(3).max(10), selectCount: z.int().min(2).max(9) }),
-    z.strictObject({ keys: z.array(key).min(2).max(9) }),
-  )),
-  group('MATCHING_HEADINGS', matchingGroup, question(noData, answerKey)),
-  group('MATCHING_INFORMATION', matchingGroup, question(noData, answerKey)),
-  group('MATCHING_FEATURES', matchingGroup, question(noData, answerKey)),
-  group('MAP_DIAGRAM', mapGroup, question(noData, answerKey)),
-  group('GAP_FILLING', plainGroup, question(noData, z.strictObject({ accepted }))),
-  group('OTHER', otherGroup, question(z.record(z.string(), z.json()), otherAnswer)),
+  group('TRUE_FALSE_NOT_GIVEN', plainGroup, tfngQuestion),
+  group('YES_NO_NOT_GIVEN', plainGroup, ynngQuestion),
+  group('MULTIPLE_CHOICE_SINGLE', plainGroup, singleChoiceQuestion),
+  group('MULTIPLE_CHOICE_MULTIPLE', plainGroup, multipleChoiceQuestion),
+  group('MATCHING_HEADINGS', matchingGroup, sharedKeyQuestion),
+  group('MATCHING_INFORMATION', matchingGroup, sharedKeyQuestion),
+  group('MATCHING_FEATURES', matchingGroup, sharedKeyQuestion),
+  group('MAP_DIAGRAM', mapGroup, sharedKeyQuestion),
+  group('GAP_FILLING', plainGroup, gapQuestion),
+  group('OTHER', otherGroup, otherQuestion),
 ]);
 
 export type GroupInput = z.infer<typeof groupTypes>;
@@ -123,6 +144,8 @@ function checkAnswers(group: GroupInput, addError: (path: (string | number)[], m
   }
 }
 
-export const groupSchema = groupTypes.superRefine((group, ctx) => {
-  checkAnswers(group, (path, message) => ctx.addIssue({ code: 'custom', path, message }));
-});
+export const groupSchema = groupTypes
+  .superRefine((group, ctx) => {
+    checkAnswers(group, (path, message) => ctx.addIssue({ code: 'custom', path, message }));
+  })
+  .meta({ id: 'QuestionGroupInput', description: 'A group with optional questions. The shape depends on questionType.' });
