@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { parseInput } from '../../../../shared/validation/parse.js';
 import { authenticateAccessToken, readAccessTokenIfPresent } from '../../../auth/entry-points/api/authentication.middleware.js';
 import { requireRole } from '../../../auth/entry-points/api/authorization.middleware.js';
+import { createComment, deleteComment, editComment, listComments } from '../../domain/comment.service.js';
 import { getSection, listSections } from '../../domain/section.service.js';
 import {
   changeVisibility,
@@ -12,8 +13,13 @@ import {
   listFeed,
   listMine,
 } from '../../domain/submission.service.js';
+import { voteComment, voteSubmission } from '../../domain/vote.service.js';
+import { perUserLimit } from './rate-limit.js';
 import {
+  commentIdParams,
+  createCommentBody,
   createSubmissionBody,
+  editCommentBody,
   editSubmissionBody,
   forumSectionIdParams,
   listSectionsQuery,
@@ -26,6 +32,10 @@ import {
 export const forumRouter = Router();
 
 const student = [authenticateAccessToken, requireRole(['STUDENT'])];
+const submitLimit = perUserLimit(5);
+const editLimit = perUserLimit(10);
+const commentLimit = perUserLimit(10);
+const voteLimit = perUserLimit(60);
 
 forumRouter.get('/sections', readAccessTokenIfPresent, async (req, res) => {
   const { page, pageSize, ...filter } = parseInput(listSectionsQuery, req.query);
@@ -37,7 +47,7 @@ forumRouter.get('/sections/:sectionId', readAccessTokenIfPresent, async (req, re
   res.json(await getSection(sectionId, res.locals.authUserId));
 });
 
-forumRouter.post('/sections/:sectionId/submissions', ...student, async (req, res) => {
+forumRouter.post('/sections/:sectionId/submissions', ...student, submitLimit, async (req, res) => {
   const { sectionId } = parseInput(forumSectionIdParams, req.params);
   const body = parseInput(createSubmissionBody, req.body);
   res.status(201).json(await createSubmission(sectionId, res.locals.authUserId!, body));
@@ -58,7 +68,7 @@ forumRouter.get('/submissions/:submissionId', readAccessTokenIfPresent, async (r
   res.json(await getSubmission(submissionId, res.locals.authUserId));
 });
 
-forumRouter.patch('/submissions/:submissionId', authenticateAccessToken, async (req, res) => {
+forumRouter.patch('/submissions/:submissionId', authenticateAccessToken, editLimit, async (req, res) => {
   const { submissionId } = parseInput(submissionIdParams, req.params);
   const { answers } = parseInput(editSubmissionBody, req.body);
   res.json(await editSubmission(submissionId, res.locals.authUserId!, answers));
@@ -74,4 +84,47 @@ forumRouter.delete('/submissions/:submissionId', authenticateAccessToken, async 
   const { submissionId } = parseInput(submissionIdParams, req.params);
   await deleteSubmission(submissionId, res.locals.authUserId!);
   res.status(204).end();
+});
+
+forumRouter.get('/submissions/:submissionId/comments', readAccessTokenIfPresent, async (req, res) => {
+  const { submissionId } = parseInput(submissionIdParams, req.params);
+  res.json(await listComments(submissionId, res.locals.authUserId));
+});
+
+forumRouter.post('/submissions/:submissionId/comments', authenticateAccessToken, commentLimit, async (req, res) => {
+  const { submissionId } = parseInput(submissionIdParams, req.params);
+  const body = parseInput(createCommentBody, req.body);
+  res.status(201).json(await createComment(submissionId, res.locals.authUserId!, body));
+});
+
+forumRouter.patch('/comments/:commentId', authenticateAccessToken, editLimit, async (req, res) => {
+  const { commentId } = parseInput(commentIdParams, req.params);
+  const { content } = parseInput(editCommentBody, req.body);
+  res.json(await editComment(commentId, res.locals.authUserId!, content));
+});
+
+forumRouter.delete('/comments/:commentId', authenticateAccessToken, async (req, res) => {
+  const { commentId } = parseInput(commentIdParams, req.params);
+  await deleteComment(commentId, res.locals.authUserId!);
+  res.status(204).end();
+});
+
+forumRouter.put('/submissions/:submissionId/vote', authenticateAccessToken, voteLimit, async (req, res) => {
+  const { submissionId } = parseInput(submissionIdParams, req.params);
+  res.json(await voteSubmission(submissionId, res.locals.authUserId!, true));
+});
+
+forumRouter.delete('/submissions/:submissionId/vote', authenticateAccessToken, voteLimit, async (req, res) => {
+  const { submissionId } = parseInput(submissionIdParams, req.params);
+  res.json(await voteSubmission(submissionId, res.locals.authUserId!, false));
+});
+
+forumRouter.put('/comments/:commentId/vote', authenticateAccessToken, voteLimit, async (req, res) => {
+  const { commentId } = parseInput(commentIdParams, req.params);
+  res.json(await voteComment(commentId, res.locals.authUserId!, true));
+});
+
+forumRouter.delete('/comments/:commentId/vote', authenticateAccessToken, voteLimit, async (req, res) => {
+  const { commentId } = parseInput(commentIdParams, req.params);
+  res.json(await voteComment(commentId, res.locals.authUserId!, false));
 });

@@ -2,7 +2,10 @@ import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject, ZodOpenApiRespon
 import type { z } from 'zod';
 import { accessCookie, errors, fail, ok, publicAccess } from '../../../../docs/common.js';
 import {
+  commentIdParams,
+  createCommentBody,
   createSubmissionBody,
+  editCommentBody,
   editSubmissionBody,
   forumSectionIdParams,
   listSectionsQuery,
@@ -11,7 +14,7 @@ import {
   submissionIdParams,
   visibilityBody,
 } from './request-schemas.js';
-import { forumSectionPage, forumSectionView, submissionDetail, submissionPage } from './response-schemas.js';
+import { commentItem, commentList, forumSectionPage, forumSectionView, submissionDetail, submissionPage, voteResult } from './response-schemas.js';
 
 type Operation = {
   id: string;
@@ -89,6 +92,7 @@ export const forumPaths: ZodOpenApiPathsObject = {
       },
       responses: {
         201: ok(submissionDetail, 'Created.'),
+        429: errors.rateLimited,
         404: sectionNotFound,
         409: fail('SECTION_ARCHIVED: the section is INACTIVE.'),
         422: fail('DISPLAY_NAME_REQUIRED, or SPEAKING_NOT_AVAILABLE (Speaking submissions come later).'),
@@ -138,6 +142,7 @@ export const forumPaths: ZodOpenApiPathsObject = {
         404: submissionNotFound,
         409: fail('CONTENT_DELETED or SECTION_ARCHIVED.'),
         422: fail('NOT_EDITABLE: Speaking submissions cannot be edited.'),
+        429: errors.rateLimited,
       },
     }),
     delete: forum({
@@ -158,6 +163,87 @@ export const forumPaths: ZodOpenApiPathsObject = {
       params: { path: submissionIdParams },
       body: { schema: visibilityBody, example: { visibility: 'PRIVATE' } },
       responses: { 200: detailOk, 404: submissionNotFound, 409: deleted },
+    }),
+  },
+  '/api/v1/forum/submissions/{submissionId}/comments': {
+    get: forum({
+      id: 'listComments',
+      apiId: 'FO-10',
+      summary: 'Comments of a submission',
+      description: `Flat list, oldest first, deleted ones included (content and author null). Build the tree from parentId.\n\n${publicNote}`,
+      isPublic: true,
+      params: { path: submissionIdParams },
+      responses: { 200: ok(commentList), 404: submissionNotFound },
+    }),
+    post: forum({
+      id: 'createComment',
+      apiId: 'FO-11',
+      summary: 'Comment or reply',
+      description: 'Anyone logged in who can see the submission, except admins. Needs a display name. parentId replies to a comment; answerId points a top-level comment at one answer.',
+      params: { path: submissionIdParams },
+      body: { schema: createCommentBody, example: { content: 'Your overview is clear.' } },
+      responses: {
+        201: ok(commentItem, 'Created.'),
+        404: submissionNotFound,
+        409: fail('CONTENT_DELETED (submission or parent comment) or SECTION_ARCHIVED.'),
+        422: fail('DISPLAY_NAME_REQUIRED.'),
+        429: errors.rateLimited,
+      },
+    }),
+  },
+  '/api/v1/forum/comments/{commentId}': {
+    patch: forum({
+      id: 'editComment',
+      apiId: 'FO-13',
+      summary: 'Edit your comment',
+      description: 'Author only. Shows "edited" afterwards.',
+      params: { path: commentIdParams },
+      body: { schema: editCommentBody, example: { content: 'Fixed typo.' } },
+      responses: { 200: ok(commentItem), 404: fail('Comment not found, or you cannot see it (NOT_FOUND).'), 409: fail('CONTENT_DELETED or SECTION_ARCHIVED.') },
+    }),
+    delete: forum({
+      id: 'deleteComment',
+      apiId: 'FO-14',
+      summary: 'Delete your comment',
+      description: 'Author only. It stays in the tree as "[deleted]" so the replies keep their place. Allowed when the section is archived.',
+      params: { path: commentIdParams },
+      responses: { 204: { description: 'Deleted.' }, 404: fail('Comment not found, or you cannot see it (NOT_FOUND).'), 409: fail('CONTENT_DELETED.') },
+    }),
+  },
+  '/api/v1/forum/submissions/{submissionId}/vote': {
+    put: forum({
+      id: 'upvoteSubmission',
+      apiId: 'FO-15',
+      summary: 'Upvote a submission',
+      description: 'Not your own. Voting twice keeps one vote.',
+      params: { path: submissionIdParams },
+      responses: { 200: ok(voteResult), 404: submissionNotFound, 409: fail('CONTENT_DELETED or SECTION_ARCHIVED.'), 429: errors.rateLimited },
+    }),
+    delete: forum({
+      id: 'removeSubmissionVote',
+      apiId: 'FO-15',
+      summary: 'Remove your upvote from a submission',
+      description: 'Removing a vote you never gave changes nothing.',
+      params: { path: submissionIdParams },
+      responses: { 200: ok(voteResult), 404: submissionNotFound, 409: fail('CONTENT_DELETED or SECTION_ARCHIVED.'), 429: errors.rateLimited },
+    }),
+  },
+  '/api/v1/forum/comments/{commentId}/vote': {
+    put: forum({
+      id: 'upvoteComment',
+      apiId: 'FO-16',
+      summary: 'Upvote a comment',
+      description: 'Not your own. Voting twice keeps one vote.',
+      params: { path: commentIdParams },
+      responses: { 200: ok(voteResult), 404: fail('Comment not found, or you cannot see it (NOT_FOUND).'), 409: fail('CONTENT_DELETED or SECTION_ARCHIVED.'), 429: errors.rateLimited },
+    }),
+    delete: forum({
+      id: 'removeCommentVote',
+      apiId: 'FO-16',
+      summary: 'Remove your upvote from a comment',
+      description: 'Removing a vote you never gave changes nothing.',
+      params: { path: commentIdParams },
+      responses: { 200: ok(voteResult), 404: fail('Comment not found, or you cannot see it (NOT_FOUND).'), 409: fail('CONTENT_DELETED or SECTION_ARCHIVED.'), 429: errors.rateLimited },
     }),
   },
 };

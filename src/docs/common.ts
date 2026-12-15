@@ -56,7 +56,7 @@ export const errors = {
     errorExample('ORIGIN_NOT_ALLOWED', 'Request origin is not allowed'),
   ),
   rateLimited: fail(
-    'Too many auth requests from this IP in 15 minutes (RATE_LIMITED).',
+    'Too many requests (RATE_LIMITED): auth limits per IP, forum writes per account.',
     errorExample('RATE_LIMITED', 'Too many requests from this IP, please try again after 15 minutes'),
   ),
   internal: fail('Unexpected server or database error (INTERNAL_ERROR).', errorExample('INTERNAL_ERROR', 'An internal server error occurred')),

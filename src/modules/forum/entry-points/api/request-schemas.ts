@@ -56,3 +56,18 @@ export const editSubmissionBody = z
   .meta({ id: 'EditSubmissionRequest', description: 'Writing only. Send every answer of the submission.' });
 
 export const visibilityBody = z.strictObject({ visibility }).meta({ id: 'ChangeVisibilityRequest' });
+
+export const commentIdParams = z.object({ commentId: z.uuid().meta({ description: 'Comment UUID.' }) });
+
+const commentText = z.string().trim().min(1).max(5_000).meta({ description: 'Plain text, 1-5,000 characters.' });
+
+export const createCommentBody = z
+  .strictObject({
+    content: commentText,
+    parentId: z.uuid().optional().meta({ description: 'Reply to this comment (same submission).' }),
+    answerId: z.uuid().optional().meta({ description: 'Top-level comment about one answer of the submission.' }),
+  })
+  .refine((body) => !(body.parentId && body.answerId), { message: 'Send parentId or answerId, not both', path: ['answerId'] })
+  .meta({ id: 'CreateCommentRequest' });
+
+export const editCommentBody = z.strictObject({ content: commentText }).meta({ id: 'EditCommentRequest' });

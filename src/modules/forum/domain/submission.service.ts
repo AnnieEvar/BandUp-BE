@@ -16,7 +16,7 @@ import { countWords } from './word-count.js';
 
 type WritingAnswer = { questionId: string; content: string };
 
-function toAuthor(author: SubmissionRow['author']) {
+export function toAuthor(author: SubmissionRow['author']) {
   return {
     id: author.id,
     displayName: author.displayName,
@@ -76,7 +76,7 @@ function toDetail(row: SubmissionRow, viewer: Viewer) {
   };
 }
 
-async function getVisible(id: string, viewer: Viewer) {
+export async function getVisible(id: string, viewer: Viewer) {
   const row = await findSubmissionById(id, viewer?.id ?? null);
   if (!row || !canView(viewer, row)) throw new AppError(404, 'NOT_FOUND', 'Submission not found');
   return row;

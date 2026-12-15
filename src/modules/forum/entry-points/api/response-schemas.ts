@@ -101,3 +101,25 @@ export const submissionDetail = z
 
 export const forumSectionPage = pageOf(forumSectionCard, 'ForumSectionCardPage');
 export const submissionPage = pageOf(submissionSummary, 'SubmissionPage');
+
+export const commentItem = z
+  .strictObject({
+    id: z.uuid(),
+    submissionId: z.uuid(),
+    parentId: z.uuid().nullable(),
+    answerId: z.uuid().nullable(),
+    author: author.nullable().meta({ description: 'null when the comment was deleted.' }),
+    content: z.string().nullable().meta({ description: 'null when the comment was deleted.' }),
+    deleted: z.boolean(),
+    upvotes: z.int(),
+    myVote: z.boolean(),
+    editedAt: timestamp.nullable(),
+    createdAt: timestamp,
+  })
+  .meta({ id: 'CommentItem' });
+
+export const commentList = z
+  .strictObject({ items: z.array(commentItem).meta({ description: 'Every comment of the submission, oldest first. Build the tree from parentId.' }) })
+  .meta({ id: 'CommentList' });
+
+export const voteResult = z.strictObject({ upvotes: z.int(), myVote: z.boolean() }).meta({ id: 'VoteResult' });
