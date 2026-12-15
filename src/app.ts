@@ -13,6 +13,7 @@ import { practiceSectionRouter } from './modules/question-bank/entry-points/api/
 import { practiceTestRouter } from './modules/question-bank/entry-points/api/practice-test.routes.js';
 import { questionGroupRouter, questionRouter } from './modules/question-bank/entry-points/api/question.routes.js';
 import { mediaRouter } from './modules/media/entry-points/api/media.routes.js';
+import { forumQuestionRouter, forumSectionRouter } from './modules/question-bank/entry-points/api/forum-section.routes.js';
 import { practiceAttemptRouter, practiceCatalogRouter } from './modules/practice/entry-points/api/practice.routes.js';
 import { env } from './config/env.js';
 
@@ -51,6 +52,8 @@ app.use('/api/v1/admin/practice-sections', practiceSectionRouter);
 app.use('/api/v1/admin/question-groups', questionGroupRouter);
 app.use('/api/v1/admin/questions', questionRouter);
 app.use('/api/v1/admin/uploads', mediaRouter);
+app.use('/api/v1/admin/forum-sections', forumSectionRouter);
+app.use('/api/v1/admin/forum-questions', forumQuestionRouter);
 app.use('/api/v1/practice', practiceCatalogRouter);
 app.use('/api/v1/practice/attempts', authenticateAccessToken, requireRole(['STUDENT']), practiceAttemptRouter);
 app.use(errorHandler);

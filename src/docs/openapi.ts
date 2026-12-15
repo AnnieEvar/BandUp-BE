@@ -2,6 +2,7 @@ import { createDocument, type ZodOpenApiPathsObject } from 'zod-openapi';
 import { authPaths } from '../modules/auth/entry-points/api/auth.docs.js';
 import { mediaPaths } from '../modules/media/entry-points/api/media.docs.js';
 import { practicePaths } from '../modules/practice/entry-points/api/practice.docs.js';
+import { forumSectionPaths } from '../modules/question-bank/entry-points/api/forum-section.docs.js';
 import { questionBankPaths } from '../modules/question-bank/entry-points/api/question-bank.docs.js';
 import { userPaths } from '../modules/user/entry-points/api/user.docs.js';
 import { message, ok } from './common.js';
@@ -22,6 +23,7 @@ export const apiPaths: ZodOpenApiPathsObject = {
   ...authPaths,
   ...userPaths,
   ...questionBankPaths,
+  ...forumSectionPaths,
   ...mediaPaths,
   ...practicePaths,
 };
@@ -49,6 +51,7 @@ export const openapiDocument = createDocument({
     { name: 'Practice Sections', description: 'Reading passages and listening parts (QB-09 – QB-17, QB-27). Admin only.' },
     { name: 'Question Groups', description: 'Groups of questions sharing one type and instruction (QB-18 – QB-21). Admin only.' },
     { name: 'Questions', description: 'Questions and answer keys (QB-22 – QB-24). Admin only.' },
+    { name: 'Forum Sections', description: 'Writing tasks and Speaking parts for the forum (QB-28 – QB-37). Admin only.' },
     { name: 'Media', description: 'Upload audio and images (MD-01). Admin only.' },
     { name: 'Practice', description: 'Student catalog (public) and attempts (STUDENT only) (PR-01 – PR-09).' },
   ],

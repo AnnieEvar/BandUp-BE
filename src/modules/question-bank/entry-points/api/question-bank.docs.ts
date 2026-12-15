@@ -44,7 +44,7 @@ type Operation = {
 };
 
 // Every admin endpoint shares the same tag style, cookie and 400/401/403/500 errors.
-function admin(operation: Operation): ZodOpenApiOperationObject {
+export function admin(operation: Operation): ZodOpenApiOperationObject {
   return {
     tags: [operation.tag],
     operationId: operation.id,
