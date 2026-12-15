@@ -1,0 +1,163 @@
+import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject, ZodOpenApiResponsesObject } from 'zod-openapi';
+import type { z } from 'zod';
+import { accessCookie, errors, fail, ok, publicAccess } from '../../../../docs/common.js';
+import {
+  createSubmissionBody,
+  editSubmissionBody,
+  forumSectionIdParams,
+  listSectionsQuery,
+  listSubmissionsQuery,
+  mySubmissionsQuery,
+  submissionIdParams,
+  visibilityBody,
+} from './request-schemas.js';
+import { forumSectionPage, forumSectionView, submissionDetail, submissionPage } from './response-schemas.js';
+
+type Operation = {
+  id: string;
+  apiId: string;
+  summary: string;
+  description: string;
+  isPublic?: boolean;
+  params?: ZodOpenApiOperationObject['requestParams'];
+  body?: { schema: z.ZodType; example?: unknown };
+  responses: ZodOpenApiResponsesObject;
+};
+
+function forum(operation: Operation): ZodOpenApiOperationObject {
+  return {
+    tags: ['Forum'],
+    operationId: operation.id,
+    summary: `[${operation.apiId}] ${operation.summary}`,
+    description: `${operation.description}\n\nRules: docs/specs/forum.md.`,
+    security: operation.isPublic ? publicAccess : accessCookie,
+    requestParams: operation.params,
+    ...(operation.body && {
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: operation.body.schema, example: operation.body.example } },
+      },
+    }),
+    responses: {
+      ...operation.responses,
+      400: errors.validation,
+      ...(!operation.isPublic && { 401: errors.unauthenticated, 403: fail('FORBIDDEN (not allowed) or ORIGIN_NOT_ALLOWED.') }),
+      500: errors.internal,
+    },
+  };
+}
+
+const publicNote = 'Guests can call it. With a valid access cookie the response also has your own data (mySubmissionCount, myVote).';
+const sectionNotFound = fail('Section not found or still DRAFT (NOT_FOUND).');
+const submissionNotFound = fail('Submission not found, or you cannot see it (NOT_FOUND).');
+const deleted = fail('CONTENT_DELETED: the submission was deleted.');
+const detailOk = ok(submissionDetail);
+
+export const forumPaths: ZodOpenApiPathsObject = {
+  '/api/v1/forum/sections': {
+    get: forum({
+      id: 'listForumSectionCards',
+      apiId: 'FO-01',
+      summary: 'List published sections',
+      description: `ACTIVE and archived (INACTIVE) sections, newest first.\n\n${publicNote}`,
+      isPublic: true,
+      params: { query: listSectionsQuery },
+      responses: { 200: ok(forumSectionPage) },
+    }),
+  },
+  '/api/v1/forum/sections/{sectionId}': {
+    get: forum({
+      id: 'getForumSectionView',
+      apiId: 'FO-02',
+      summary: 'Read a section with its questions',
+      description: `Prompts, images, cue cards, examiner audio and time limits, plus prepSeconds / suggestedMinutes.\n\n${publicNote}`,
+      isPublic: true,
+      params: { path: forumSectionIdParams },
+      responses: { 200: ok(forumSectionView), 404: sectionNotFound },
+    }),
+  },
+  '/api/v1/forum/sections/{sectionId}/submissions': {
+    post: forum({
+      id: 'createSubmission',
+      apiId: 'FO-03',
+      summary: 'Submit an answer (STUDENT)',
+      description: 'Answer every question of the section. Needs a display name (PATCH /users/me). Writing only for now.',
+      params: { path: forumSectionIdParams },
+      body: {
+        schema: createSubmissionBody,
+        example: { visibility: 'PUBLIC', durationSeconds: 2280, answers: [{ questionId: '00000000-0000-4000-8000-000000000001', content: 'In recent years...' }] },
+      },
+      responses: {
+        201: ok(submissionDetail, 'Created.'),
+        404: sectionNotFound,
+        409: fail('SECTION_ARCHIVED: the section is INACTIVE.'),
+        422: fail('DISPLAY_NAME_REQUIRED, or SPEAKING_NOT_AVAILABLE (Speaking submissions come later).'),
+      },
+    }),
+  },
+  '/api/v1/forum/submissions': {
+    get: forum({
+      id: 'listSubmissions',
+      apiId: 'FO-04',
+      summary: 'Public feed of submissions',
+      description: `PUBLIC, not deleted. Filter by section, skill, part, category; sort new or top.\n\n${publicNote}`,
+      isPublic: true,
+      params: { query: listSubmissionsQuery },
+      responses: { 200: ok(submissionPage) },
+    }),
+  },
+  '/api/v1/forum/me/submissions': {
+    get: forum({
+      id: 'listMySubmissions',
+      apiId: 'FO-05',
+      summary: 'My submissions (STUDENT)',
+      description: 'Every submission of yours that is not deleted, PRIVATE included, newest first.',
+      params: { query: mySubmissionsQuery },
+      responses: { 200: ok(submissionPage) },
+    }),
+  },
+  '/api/v1/forum/submissions/{submissionId}': {
+    get: forum({
+      id: 'getSubmission',
+      apiId: 'FO-06',
+      summary: 'Read a submission',
+      description: `PUBLIC: everyone. PRIVATE: the author and admins. A deleted submission is still returned with deleted = true and no content.\n\n${publicNote}`,
+      isPublic: true,
+      params: { path: submissionIdParams },
+      responses: { 200: detailOk, 404: submissionNotFound },
+    }),
+    patch: forum({
+      id: 'editSubmission',
+      apiId: 'FO-07',
+      summary: 'Edit your Writing answers',
+      description: 'Author only. Shows "edited" afterwards.',
+      params: { path: submissionIdParams },
+      body: { schema: editSubmissionBody },
+      responses: {
+        200: detailOk,
+        404: submissionNotFound,
+        409: fail('CONTENT_DELETED or SECTION_ARCHIVED.'),
+        422: fail('NOT_EDITABLE: Speaking submissions cannot be edited.'),
+      },
+    }),
+    delete: forum({
+      id: 'deleteSubmission',
+      apiId: 'FO-09',
+      summary: 'Delete your submission',
+      description: 'Author only. Soft delete: it leaves every list; its comments stay. No restore.',
+      params: { path: submissionIdParams },
+      responses: { 204: { description: 'Deleted.' }, 404: submissionNotFound, 409: deleted },
+    }),
+  },
+  '/api/v1/forum/submissions/{submissionId}/visibility': {
+    put: forum({
+      id: 'changeSubmissionVisibility',
+      apiId: 'FO-08',
+      summary: 'Make your submission public or private',
+      description: 'Author only. Allowed even when the section is archived.',
+      params: { path: submissionIdParams },
+      body: { schema: visibilityBody, example: { visibility: 'PRIVATE' } },
+      responses: { 200: detailOk, 404: submissionNotFound, 409: deleted },
+    }),
+  },
+};

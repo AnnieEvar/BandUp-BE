@@ -3,6 +3,7 @@ import { authPaths } from '../modules/auth/entry-points/api/auth.docs.js';
 import { mediaPaths } from '../modules/media/entry-points/api/media.docs.js';
 import { practicePaths } from '../modules/practice/entry-points/api/practice.docs.js';
 import { forumSectionPaths } from '../modules/question-bank/entry-points/api/forum-section.docs.js';
+import { forumPaths } from '../modules/forum/entry-points/api/forum.docs.js';
 import { questionBankPaths } from '../modules/question-bank/entry-points/api/question-bank.docs.js';
 import { userPaths } from '../modules/user/entry-points/api/user.docs.js';
 import { message, ok } from './common.js';
@@ -26,6 +27,7 @@ export const apiPaths: ZodOpenApiPathsObject = {
   ...forumSectionPaths,
   ...mediaPaths,
   ...practicePaths,
+  ...forumPaths,
 };
 
 export const openapiDocument = createDocument({
@@ -53,6 +55,7 @@ export const openapiDocument = createDocument({
     { name: 'Questions', description: 'Questions and answer keys (QB-22 – QB-24). Admin only.' },
     { name: 'Forum Sections', description: 'Writing tasks and Speaking parts for the forum (QB-28 – QB-37). Admin only.' },
     { name: 'Media', description: 'Upload audio and images (MD-01). Admin only.' },
+    { name: 'Forum', description: 'Writing and Speaking posts: sections, submissions (FO-01 – FO-09). Public reads; posting needs a STUDENT account.' },
     { name: 'Practice', description: 'Student catalog (public) and attempts (STUDENT only) (PR-01 – PR-09).' },
   ],
   components: {

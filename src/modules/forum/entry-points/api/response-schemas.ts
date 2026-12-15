@@ -1,0 +1,103 @@
+import { z } from 'zod';
+import { pageOf, timestamp } from '../../../../docs/common.js';
+
+const skill = z.enum(['WRITING', 'SPEAKING']);
+const sectionStatus = z.enum(['ACTIVE', 'INACTIVE']).meta({ description: 'INACTIVE = archived: readable, no new posts, comments or votes.' });
+
+const sectionRef = z
+  .strictObject({ id: z.uuid(), skill, part: z.int(), category: z.string().nullable(), title: z.string() })
+  .meta({ id: 'ForumSectionRef' });
+
+const sectionCard = {
+  id: z.uuid(),
+  skill,
+  part: z.int(),
+  category: z.string().nullable(),
+  title: z.string(),
+  coverImageUrl: z.string().nullable(),
+  status: sectionStatus,
+  publishedAt: timestamp,
+  contentEditedAt: timestamp.nullable().meta({ description: 'Shown as "edited" when set.' }),
+  questionCount: z.int(),
+  publicSubmissionCount: z.int(),
+  mySubmissionCount: z.int().nullable().meta({ description: 'null for guests and non-students.' }),
+};
+
+const question = z
+  .strictObject({
+    id: z.uuid(),
+    questionOrder: z.int(),
+    content: z.string(),
+    imageUrl: z.string().nullable(),
+    cueCard: z.string().nullable(),
+    examinerAudioUrl: z.string().nullable(),
+    timeLimitSeconds: z.int().nullable(),
+  })
+  .meta({ id: 'ForumQuestion' });
+
+export const forumSectionCard = z.strictObject(sectionCard).meta({ id: 'ForumSectionCard' });
+
+export const forumSectionView = z
+  .strictObject({
+    ...sectionCard,
+    prepSeconds: z.int().nullable().meta({ description: 'Speaking Part 2 only: preparation before recording (60).' }),
+    suggestedMinutes: z.int().nullable().meta({ description: 'Writing only: 20 (Task 1) or 40 (Task 2). The timer counts up and never submits.' }),
+    questions: z.array(question),
+  })
+  .meta({ id: 'ForumSectionView' });
+
+const author = z
+  .strictObject({
+    id: z.uuid(),
+    displayName: z.string().nullable(),
+    avatarUrl: z.string().nullable(),
+    active: z.boolean().meta({ description: 'false = the account is closed; do not link to it.' }),
+  })
+  .meta({ id: 'SubmissionAuthor' });
+
+const summaryFields = {
+  id: z.uuid(),
+  section: sectionRef,
+  author: author.nullable().meta({ description: 'null when the submission was deleted.' }),
+  visibility: z.enum(['PUBLIC', 'PRIVATE']),
+  wordCount: z.int().nullable(),
+  commentCount: z.int(),
+  upvotes: z.int(),
+  myVote: z.boolean(),
+  editedAt: timestamp.nullable(),
+  createdAt: timestamp,
+};
+
+export const submissionSummary = z
+  .strictObject({ ...summaryFields, excerpt: z.string().nullable().meta({ description: 'First 300 characters of a Writing answer.' }) })
+  .meta({ id: 'SubmissionSummary' });
+
+const answer = z
+  .strictObject({
+    id: z.uuid(),
+    question: z.strictObject({ id: z.uuid(), questionOrder: z.int(), content: z.string(), imageUrl: z.string().nullable() }),
+    content: z.string().nullable(),
+    wordCount: z.int().nullable(),
+  })
+  .meta({ id: 'SubmissionAnswer' });
+
+export const submissionDetail = z
+  .strictObject({
+    ...summaryFields,
+    deleted: z.boolean(),
+    durationSeconds: z.int(),
+    answers: z.array(answer).meta({ description: 'Empty when the submission was deleted.' }),
+    permissions: z
+      .strictObject({
+        canEdit: z.boolean(),
+        canChangeVisibility: z.boolean(),
+        canDelete: z.boolean(),
+        canComment: z.boolean(),
+        canVote: z.boolean(),
+      })
+      .meta({ description: 'For showing buttons. The API still checks every rule.' }),
+  })
+  .meta({ id: 'SubmissionDetail' });
+
+export const forumSectionPage = pageOf(forumSectionCard, 'ForumSectionCardPage');
+export const submissionPage = pageOf(submissionSummary, 'SubmissionPage');
