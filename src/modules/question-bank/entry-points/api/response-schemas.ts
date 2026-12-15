@@ -120,3 +120,59 @@ export const practiceSectionDetail = z
 
 export const practiceTestPage = pageOf(practiceTestSummary, 'PracticeTestPage');
 export const practiceSectionPage = pageOf(practiceSectionSummary, 'PracticeSectionPage');
+
+const forumSkill = z.enum(['WRITING', 'SPEAKING']).meta({ id: 'ForumSkill' });
+
+const forumPublishCheck = z
+  .strictObject({
+    ready: z.boolean(),
+    issues: z.array(
+      z.strictObject({
+        code: z.enum(['NO_QUESTIONS', 'QUESTION_COUNT_INVALID', 'IMAGE_MISSING', 'AUDIO_MISSING', 'CUE_CARD_MISSING']),
+        path: z.string().meta({ example: 'questions.0' }),
+        message: z.string(),
+      }),
+    ),
+  })
+  .meta({ id: 'ForumPublishCheck', description: 'What publishing would reject right now.' });
+
+const forumSectionFields = {
+  id: z.uuid(),
+  skill: forumSkill,
+  part: z.int().min(1).max(3),
+  category: z.string().nullable(),
+  title: z.string(),
+  coverImageUrl,
+  status: contentStatus,
+  publishedAt: timestamp.nullable(),
+  contentEditedAt: timestamp.nullable().meta({ description: 'Last content change after publishing. Shown as "edited".' }),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+};
+
+const forumQuestionDetail = z
+  .strictObject({
+    id: z.uuid(),
+    questionOrder: z.int().min(1),
+    content: z.string(),
+    imageUrl: z.string().nullable(),
+    cueCard: z.string().nullable(),
+    examinerAudioUrl: z.string().nullable(),
+    timeLimitSeconds: z.int().nullable(),
+  })
+  .meta({ id: 'ForumQuestionDetail' });
+
+export const forumSectionSummary = z
+  .strictObject({ ...forumSectionFields, questionCount: z.int().min(0) })
+  .meta({ id: 'ForumSectionSummary' });
+
+export const forumSectionDetail = z
+  .strictObject({
+    ...forumSectionFields,
+    questions: z.array(forumQuestionDetail),
+    submissionCount: z.int().min(0),
+    publishCheck: forumPublishCheck,
+  })
+  .meta({ id: 'ForumSectionDetail' });
+
+export const forumSectionPage = pageOf(forumSectionSummary, 'ForumSectionPage');

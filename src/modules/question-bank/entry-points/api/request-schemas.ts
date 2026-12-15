@@ -111,3 +111,61 @@ export const editQuestionBody = z
     id: 'UpdateQuestionRequest',
     description: 'Merged into the stored question, then checked against the group questionType.',
   });
+
+const forumSkill = z.enum(['WRITING', 'SPEAKING']);
+const forumPart = z.int().min(1).max(3).meta({ description: 'Writing: 1 = Task 1, 2 = Task 2. Speaking: Part 1-3.' });
+const writingCategory = z
+  .enum([
+    'LINE_GRAPH', 'BAR_CHART', 'PIE_CHART', 'TABLE', 'MIXED_GRAPH', 'MAP', 'PROCESS',
+    'AGREE_DISAGREE', 'DISCUSSION', 'ADVANTAGES_DISADVANTAGES', 'CAUSES_PROBLEMS_SOLUTIONS', 'TWO_PART_QUESTION', 'POSITIVE_NEGATIVE_DEVELOPMENT',
+  ])
+  .meta({ id: 'WritingCategory', description: 'Writing only. Task 1: the 7 chart types. Task 2: the 6 essay types.' });
+
+export const forumSectionIdParams = z.object({ sectionId: z.uuid().meta({ description: 'Forum section UUID.' }) });
+export const forumQuestionIdParams = z.object({ questionId: z.uuid().meta({ description: 'Forum question UUID.' }) });
+
+export const listForumSectionsQuery = z.strictObject({
+  page: listQuery.page,
+  pageSize: listQuery.pageSize,
+  skill: forumSkill.optional(),
+  part: z.coerce.number().int().min(1).max(3).optional(),
+  category: writingCategory.optional(),
+  status: listQuery.status,
+  q: listQuery.q,
+});
+
+export const createForumSectionBody = z
+  .strictObject({
+    skill: forumSkill,
+    part: forumPart,
+    title,
+    category: writingCategory.nullable().optional(),
+    coverImageUrl: mediaUrl.optional(),
+  })
+  .meta({ id: 'CreateForumSectionRequest', description: 'Writing needs a category matching its task; Speaking has none.' });
+
+export const editForumSectionBody = z
+  .strictObject({
+    skill: forumSkill.optional(),
+    part: forumPart.optional(),
+    title: title.optional(),
+    category: writingCategory.nullable().optional(),
+    coverImageUrl: mediaUrl.optional(),
+  })
+  .refine(notEmpty, 'Send at least one field')
+  .meta({ id: 'UpdateForumSectionRequest', description: 'skill and part change only while DRAFT. Send at least one field.' });
+
+const forumQuestionFields = {
+  content: z.string().trim().min(1).max(5_000).meta({ description: 'Writing prompt, Speaking question, or the Part 2 topic.' }),
+  imageUrl: mediaUrl.optional().meta({ description: 'Writing Task 1 chart (MD-01, IMAGE).' }),
+  cueCard: z.string().trim().min(1).max(1_000).nullable().optional().meta({ description: 'Speaking Part 2 only: one point per line.' }),
+  examinerAudioUrl: mediaUrl.optional().meta({ description: 'Speaking only: the examiner reading the question (MD-01, AUDIO).' }),
+  timeLimitSeconds: z.int().min(10).max(600).optional().meta({ description: 'Speaking only. Default 35 (Part 1, 3) or 120 (Part 2).' }),
+};
+
+export const createForumQuestionBody = z.strictObject(forumQuestionFields).meta({ id: 'CreateForumQuestionRequest' });
+
+export const editForumQuestionBody = z
+  .strictObject({ ...forumQuestionFields, content: forumQuestionFields.content.optional() })
+  .refine(notEmpty, 'Send at least one field')
+  .meta({ id: 'UpdateForumQuestionRequest', description: 'Send at least one field.' });

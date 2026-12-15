@@ -21,6 +21,13 @@ export async function findProfileById(userId: string) {
   return user;
 }
 
+export async function updateDisplayName(userId: string, displayName: string) {
+  await prisma.user.update({
+    where: { id: userId },
+    data: { displayName },
+  });
+}
+
 export async function updateUserStatus(userId: string, status: 'ACTIVE' | 'DEACTIVATED') {
   const user = await prisma.user.update({
     where: {

@@ -1,5 +1,6 @@
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
 import { accessCookie, errors, ok } from '../../../../docs/common.js';
+import { editProfileBody } from './request-schemas.js';
 import { userProfile } from './response-schemas.js';
 
 export const userPaths: ZodOpenApiPathsObject = {
@@ -13,6 +14,24 @@ export const userPaths: ZodOpenApiPathsObject = {
       responses: {
         200: ok(userProfile, 'Current profile.'),
         401: errors.unauthenticated,
+        500: errors.internal,
+      },
+    },
+    patch: {
+      tags: ['Users'],
+      operationId: 'editMyProfile',
+      summary: 'Change the current user display name',
+      description: 'The forum requires a display name before posting or commenting.',
+      security: accessCookie,
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: editProfileBody, example: { displayName: 'Quoc An' } } },
+      },
+      responses: {
+        200: ok(userProfile, 'Updated profile.'),
+        400: errors.validation,
+        401: errors.unauthenticated,
+        403: errors.origin,
         500: errors.internal,
       },
     },

@@ -78,6 +78,46 @@ enum AnnotationType {
   @@map("annotation_type")
 }
 
+enum ForumSkill {
+  WRITING
+  SPEAKING
+
+  @@map("forum_skill")
+}
+
+enum ForumSectionStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+
+  @@map("forum_section_status")
+}
+
+enum WritingCategory {
+  LINE_GRAPH
+  BAR_CHART
+  PIE_CHART
+  TABLE
+  MIXED_GRAPH
+  MAP
+  PROCESS
+  AGREE_DISAGREE
+  DISCUSSION
+  ADVANTAGES_DISADVANTAGES
+  CAUSES_PROBLEMS_SOLUTIONS
+  TWO_PART_QUESTION
+  POSITIVE_NEGATIVE_DEVELOPMENT
+
+  @@map("writing_category")
+}
+
+enum SubmissionVisibility {
+  PUBLIC
+  PRIVATE
+
+  @@map("submission_visibility")
+}
+
 model User {
   id           String     @id @default(uuid()) @db.Uuid
   email        String     @unique @db.VarChar(255)
@@ -90,7 +130,10 @@ model User {
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  attempts PracticeAttempt[]
+  attempts    PracticeAttempt[]
+  submissions Submission[]
+  comments    Comment[]
+  votes       Vote[]
 
   @@map("users")
 }
@@ -236,4 +279,130 @@ model PracticeAnnotation {
 
   @@index([attemptId])
   @@map("practice_annotations")
+}
+
+// ---------------------------------------------------------------------------
+// Forum: Writing and Speaking (docs/specs/forum.md)
+// ---------------------------------------------------------------------------
+
+model ForumSection {
+  id              String             @id @default(uuid()) @db.Uuid
+  skill           ForumSkill
+  part            Int                @db.SmallInt
+  category        WritingCategory?
+  title           String             @db.VarChar(200)
+  coverImageUrl   String?            @map("cover_image_url") @db.Text
+  status          ForumSectionStatus @default(DRAFT)
+  publishedAt     DateTime?          @map("published_at") @db.Timestamptz(3)
+  contentEditedAt DateTime?          @map("content_edited_at") @db.Timestamptz(3)
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  questions   ForumQuestion[]
+  submissions Submission[]
+
+  @@index([status, skill, part])
+  @@map("forum_sections")
+}
+
+model ForumQuestion {
+  id               String   @id @default(uuid()) @db.Uuid
+  sectionId        String   @map("section_id") @db.Uuid
+  questionOrder    Int      @map("question_order")
+  content          String   @db.Text
+  imageUrl         String?  @map("image_url") @db.Text
+  cueCard          String?  @map("cue_card") @db.Text
+  examinerAudioUrl String?  @map("examiner_audio_url") @db.Text
+  timeLimitSeconds Int?     @map("time_limit_seconds") @db.SmallInt
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  section ForumSection       @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  answers SubmissionAnswer[]
+
+  @@unique([sectionId, questionOrder])
+  @@map("forum_questions")
+}
+
+model Submission {
+  id              String               @id @default(uuid()) @db.Uuid
+  sectionId       String               @map("section_id") @db.Uuid
+  authorId        String               @map("author_id") @db.Uuid
+  durationSeconds Int                  @map("duration_seconds")
+  visibility      SubmissionVisibility
+  editedAt        DateTime?            @map("edited_at") @db.Timestamptz(3)
+  deletedAt       DateTime?            @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  section  ForumSection       @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  author   User               @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  answers  SubmissionAnswer[]
+  comments Comment[]
+  votes    Vote[]
+
+  @@index([sectionId, createdAt(sort: Desc)])
+  @@index([authorId, createdAt(sort: Desc)])
+  @@map("submissions")
+}
+
+// audioKey is a key in the private bucket, not a URL.
+model SubmissionAnswer {
+  id              String   @id @default(uuid()) @db.Uuid
+  submissionId    String   @map("submission_id") @db.Uuid
+  questionId      String   @map("question_id") @db.Uuid
+  textContent     String?  @map("text_content") @db.Text
+  wordCount       Int?     @map("word_count")
+  audioKey        String?  @unique @map("audio_key") @db.Text
+  durationSeconds Int?     @map("duration_seconds")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  submission Submission    @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  question   ForumQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  comments   Comment[]
+
+  @@unique([submissionId, questionId])
+  @@map("submission_answers")
+}
+
+// A comment either replies (parentId) or points at one answer (answerId), never both.
+model Comment {
+  id           String    @id @default(uuid()) @db.Uuid
+  submissionId String    @map("submission_id") @db.Uuid
+  authorId     String    @map("author_id") @db.Uuid
+  parentId     String?   @map("parent_id") @db.Uuid
+  answerId     String?   @map("answer_id") @db.Uuid
+  content      String    @db.Text
+  editedAt     DateTime? @map("edited_at") @db.Timestamptz(3)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  submission Submission        @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  author     User              @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  parent     Comment?          @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Restrict)
+  replies    Comment[]         @relation("CommentReplies")
+  answer     SubmissionAnswer? @relation(fields: [answerId], references: [id], onDelete: Restrict)
+  votes      Vote[]
+
+  @@index([submissionId, createdAt])
+  @@map("comments")
+}
+
+model Vote {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  submissionId String?  @map("submission_id") @db.Uuid
+  commentId    String?  @map("comment_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  submission Submission? @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  comment    Comment?    @relation(fields: [commentId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, submissionId])
+  @@unique([userId, commentId])
+  @@index([submissionId])
+  @@index([commentId])
+  @@map("votes")
 }
