@@ -1,5 +1,5 @@
 import type { UserProfileDto } from './dto/user-profile.dto.js';
-import { findProfileById } from '../data-access/user.repository.js';
+import { findProfileById, updateDisplayName } from '../data-access/user.repository.js';
 
 export async function getMyProfile(
   userId: string,
@@ -24,4 +24,15 @@ export async function getMyProfile(
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
+}
+
+export async function changeMyProfile(
+  userId: string,
+  changes: { displayName: string },
+): Promise<UserProfileDto | null> {
+  const user = await getMyProfile(userId);
+  if (!user) return null;
+
+  await updateDisplayName(userId, changes.displayName);
+  return getMyProfile(userId);
 }
