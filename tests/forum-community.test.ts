@@ -18,7 +18,7 @@ if (!testDatabaseUrl) {
     import('../src/app.js'),
     import('../src/prisma.js'),
     import('../src/modules/auth/domain/token.service.js'),
-    import('../src/modules/forum/entry-points/api/rate-limit.js'),
+    import('../src/middlewares/per-user-rate-limit.middleware.js'),
   ]);
 
   const base = '/api/v1/forum';

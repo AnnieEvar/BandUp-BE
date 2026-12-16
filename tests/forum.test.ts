@@ -138,10 +138,10 @@ if (!testDatabaseUrl) {
       privateId = hidden.body.id;
     });
 
-    test('chưa đặt tên → 422; section lưu trữ → 409; Speaking → 422; admin → 403; khách → 401', async () => {
+    test('chưa đặt tên → 422; section lưu trữ → 409; câu của section khác → 400; admin → 403; khách → 401', async () => {
       assert.equal(errorCode(await as(cookies.noName).post(`/sections/${task2Id}/submissions`, essay(task2QuestionId))), 'DISPLAY_NAME_REQUIRED');
       assert.equal(errorCode(await as(cookies.an).post(`/sections/${archivedId}/submissions`, essay(archivedQuestionId))), 'SECTION_ARCHIVED');
-      assert.equal(errorCode(await as(cookies.an).post(`/sections/${speakingId}/submissions`, essay(task2QuestionId))), 'SPEAKING_NOT_AVAILABLE');
+      assert.equal((await as(cookies.an).post(`/sections/${speakingId}/submissions`, essay(task2QuestionId))).status, 400);
       assert.equal((await as(cookies.admin).post(`/sections/${task2Id}/submissions`, essay(task2QuestionId))).status, 403);
       assert.equal((await request(app).post(`${base}/sections/${task2Id}/submissions`).set('Origin', origin).send(essay(task2QuestionId))).status, 401);
     });

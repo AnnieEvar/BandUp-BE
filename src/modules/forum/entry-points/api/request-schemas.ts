@@ -43,13 +43,23 @@ export const mySubmissionsQuery = z.strictObject({
 
 const writingAnswer = z.strictObject({ questionId: z.uuid(), content: essay });
 
+const answer = z
+  .strictObject({
+    questionId: z.uuid(),
+    content: essay.optional().meta({ description: 'Writing: the essay.' }),
+    audioKey: z.string().max(200).optional().meta({ description: 'Speaking: the key returned by MD-02.' }),
+    durationSeconds: z.int().min(0).max(600).optional().meta({ description: 'Speaking: length of the recording.' }),
+    transcript: z.string().trim().min(1).max(10_000).optional().meta({ description: 'Speaking: optional transcript, display only.' }),
+  })
+  .meta({ id: 'SubmissionAnswerInput' });
+
 export const createSubmissionBody = z
   .strictObject({
     visibility,
     durationSeconds: z.int().min(0).max(86_400).meta({ description: 'Measured by the browser, display only.' }),
-    answers: z.array(writingAnswer).min(1).max(30).meta({ description: 'One answer for every question of the section.' }),
+    answers: z.array(answer).min(1).max(30).meta({ description: 'One answer for every question of the section. Writing: content. Speaking: audioKey and durationSeconds (+ transcript).' }),
   })
-  .meta({ id: 'CreateSubmissionRequest', description: 'Writing only for now. Speaking answers come with the Speaking round.' });
+  .meta({ id: 'CreateSubmissionRequest' });
 
 export const editSubmissionBody = z
   .strictObject({ answers: z.array(writingAnswer).min(1).max(30) })

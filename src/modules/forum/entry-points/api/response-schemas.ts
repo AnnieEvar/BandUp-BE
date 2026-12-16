@@ -76,8 +76,10 @@ const answer = z
   .strictObject({
     id: z.uuid(),
     question: z.strictObject({ id: z.uuid(), questionOrder: z.int(), content: z.string(), imageUrl: z.string().nullable() }),
-    content: z.string().nullable(),
+    content: z.string().nullable().meta({ description: 'Writing: the essay. Speaking: the transcript, if any.' }),
     wordCount: z.int().nullable(),
+    durationSeconds: z.int().nullable().meta({ description: 'Speaking: length of the recording.' }),
+    audioUrl: z.string().nullable().meta({ description: 'Speaking: link to listen, valid 15 minutes. null for guests.' }),
   })
   .meta({ id: 'SubmissionAnswer' });
 

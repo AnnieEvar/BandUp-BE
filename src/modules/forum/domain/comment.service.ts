@@ -1,23 +1,23 @@
 import { AppError } from '../../../shared/errors/app-error.js';
 import {
-  findAnswerOwner,
+  findAnswerSubmissionId,
   findCommentById,
   findComments,
   insertComment,
   updateComment,
   type CommentRow,
 } from '../data-access/comment.repository.js';
-import { loadViewer, type Viewer } from './access.js';
-import { getVisible, toAuthor } from './submission.service.js';
+import { ensureCanParticipate, getOpenSubmission, getVisibleComment, getVisibleSubmission, loadViewer } from './access.js';
+import { formatAuthor } from './author.js';
 
-function toItem(row: CommentRow) {
+function formatComment(row: CommentRow) {
   const isDeleted = row.deletedAt !== null;
   return {
     id: row.id,
     submissionId: row.submissionId,
     parentId: row.parentId,
     answerId: row.answerId,
-    author: isDeleted ? null : toAuthor(row.author),
+    author: isDeleted ? null : formatAuthor(row.author),
     content: isDeleted ? null : row.content,
     deleted: isDeleted,
     upvotes: row._count.votes,
@@ -27,36 +27,15 @@ function toItem(row: CommentRow) {
   };
 }
 
-function badField(path: string, message: string): never {
+function throwInvalidField(path: string, message: string): never {
   throw new AppError(400, 'VALIDATION_FAILED', 'Request is invalid', [{ path, message }]);
-}
-
-// Shared by comments and votes: the viewer must see the submission, which must be live in an open section.
-export async function getOpenSubmission(submissionId: string, viewer: Viewer) {
-  const submission = await getVisible(submissionId, viewer);
-  if (submission.deletedAt) throw new AppError(409, 'CONTENT_DELETED', 'The submission was deleted');
-  if (submission.section.status !== 'ACTIVE') throw new AppError(409, 'SECTION_ARCHIVED', 'The section is archived');
-  return submission;
-}
-
-export function checkCanTakePart(viewer: Viewer) {
-  if (!viewer) throw new AppError(401, 'UNAUTHENTICATED', 'Account is no longer available');
-  if (viewer.role === 'ADMIN') throw new AppError(403, 'FORBIDDEN', 'Admins only read the forum');
-  return viewer;
-}
-
-export async function getVisibleComment(id: string, viewer: Viewer) {
-  const comment = await findCommentById(id, viewer?.id ?? null);
-  if (!comment) throw new AppError(404, 'NOT_FOUND', 'Comment not found');
-  const submission = await getVisible(comment.submissionId, viewer);
-  return { comment, submission };
 }
 
 export async function listComments(submissionId: string, userId?: string) {
   const viewer = await loadViewer(userId);
-  await getVisible(submissionId, viewer);
+  await getVisibleSubmission(submissionId, viewer);
   const rows = await findComments(submissionId, viewer?.id ?? null);
-  return { items: rows.map(toItem) };
+  return { items: rows.map(formatComment) };
 }
 
 export async function createComment(
@@ -64,22 +43,22 @@ export async function createComment(
   userId: string,
   input: { content: string; parentId?: string; answerId?: string },
 ) {
-  const viewer = checkCanTakePart(await loadViewer(userId));
+  const viewer = ensureCanParticipate(await loadViewer(userId));
   if (!viewer.displayName) throw new AppError(422, 'DISPLAY_NAME_REQUIRED', 'Set a display name before posting');
   await getOpenSubmission(submissionId, viewer);
 
   if (input.parentId) {
     const parent = await findCommentById(input.parentId, null);
-    if (!parent || parent.submissionId !== submissionId) badField('parentId', 'Must be a comment of this submission');
+    if (!parent || parent.submissionId !== submissionId) throwInvalidField('parentId', 'Must be a comment of this submission');
     if (parent.deletedAt) throw new AppError(409, 'CONTENT_DELETED', 'You cannot reply to a deleted comment');
   }
   if (input.answerId) {
-    const answer = await findAnswerOwner(input.answerId);
-    if (answer?.submissionId !== submissionId) badField('answerId', 'Must be an answer of this submission');
+    const answer = await findAnswerSubmissionId(input.answerId);
+    if (answer?.submissionId !== submissionId) throwInvalidField('answerId', 'Must be an answer of this submission');
   }
 
   const id = await insertComment({ submissionId, authorId: viewer.id, ...input });
-  return toItem((await findCommentById(id, viewer.id))!);
+  return formatComment((await findCommentById(id, viewer.id))!);
 }
 
 async function getOwnLiveComment(id: string, userId: string) {
@@ -95,7 +74,7 @@ export async function editComment(id: string, userId: string, content: string) {
   if (submission.section.status !== 'ACTIVE') throw new AppError(409, 'SECTION_ARCHIVED', 'The section is archived');
 
   await updateComment(id, { content, editedAt: new Date() });
-  return toItem((await findCommentById(id, userId))!);
+  return formatComment((await findCommentById(id, userId))!);
 }
 
 export async function deleteComment(id: string, userId: string) {

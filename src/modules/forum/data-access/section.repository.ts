@@ -1,13 +1,38 @@
 import { prisma } from '../../../prisma.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
-import type { ForumSkill, WritingCategory } from '../../../generated/prisma/enums.js';
+import type { ForumSectionStatus, ForumSkill, WritingCategory } from '../../../generated/prisma/enums.js';
 
 export type SectionFilter = { skill?: ForumSkill; part?: number; category?: WritingCategory; done?: boolean };
 
-const published = { status: { in: ['ACTIVE', 'INACTIVE'] } } satisfies Prisma.ForumSectionWhereInput;
-const publicPosts = { visibility: 'PUBLIC', deletedAt: null } satisfies Prisma.SubmissionWhereInput;
+export type SectionCardRow = {
+  id: string;
+  skill: ForumSkill;
+  part: number;
+  category: WritingCategory | null;
+  title: string;
+  coverImageUrl: string | null;
+  status: ForumSectionStatus;
+  publishedAt: Date | null;
+  contentEditedAt: Date | null;
+  _count: { questions: number; submissions: number };
+};
 
-const cardSelect = {
+export type SectionQuestionRow = {
+  id: string;
+  questionOrder: number;
+  content: string;
+  imageUrl: string | null;
+  cueCard: string | null;
+  examinerAudioUrl: string | null;
+  timeLimitSeconds: number | null;
+};
+
+export type SectionViewRow = SectionCardRow & { questions: SectionQuestionRow[] };
+
+const publishedSectionWhere = { status: { in: ['ACTIVE', 'INACTIVE'] } } satisfies Prisma.ForumSectionWhereInput;
+const publicSubmissionWhere = { visibility: 'PUBLIC', deletedAt: null } satisfies Prisma.SubmissionWhereInput;
+
+const sectionCardSelect = {
   id: true,
   skill: true,
   part: true,
@@ -17,12 +42,17 @@ const cardSelect = {
   status: true,
   publishedAt: true,
   contentEditedAt: true,
-  _count: { select: { questions: true, submissions: { where: publicPosts } } },
+  _count: { select: { questions: true, submissions: { where: publicSubmissionWhere } } },
 } as const;
 
-export async function findSectionCards(filter: SectionFilter, studentId: string | null, page: number, pageSize: number) {
+export async function findSectionCards(
+  filter: SectionFilter,
+  studentId: string | null,
+  page: number,
+  pageSize: number,
+): Promise<{ items: SectionCardRow[]; total: number }> {
   const where: Prisma.ForumSectionWhereInput = {
-    ...published,
+    ...publishedSectionWhere,
     skill: filter.skill,
     part: filter.part,
     category: filter.category,
@@ -37,18 +67,18 @@ export async function findSectionCards(filter: SectionFilter, studentId: string 
     orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
     skip: (page - 1) * pageSize,
     take: pageSize,
-    select: cardSelect,
+    select: sectionCardSelect,
   });
   const total = await prisma.forumSection.count({ where });
 
   return { items, total };
 }
 
-export async function findSectionView(id: string) {
+export async function findSectionView(id: string): Promise<SectionViewRow | null> {
   return prisma.forumSection.findFirst({
-    where: { id, ...published },
+    where: { id, ...publishedSectionWhere },
     select: {
-      ...cardSelect,
+      ...sectionCardSelect,
       questions: {
         orderBy: { questionOrder: 'asc' },
         select: {
