@@ -10,11 +10,11 @@ import {
   deleteSubmission,
   editSubmission,
   getSubmission,
-  listFeed,
-  listMine,
+  listPublicSubmissions,
+  listMySubmissions,
 } from '../../domain/submission.service.js';
 import { voteComment, voteSubmission } from '../../domain/vote.service.js';
-import { perUserLimit } from './rate-limit.js';
+import { perUserLimit } from '../../../../middlewares/per-user-rate-limit.middleware.js';
 import {
   commentIdParams,
   createCommentBody,
@@ -55,12 +55,12 @@ forumRouter.post('/sections/:sectionId/submissions', ...student, submitLimit, as
 
 forumRouter.get('/submissions', readAccessTokenIfPresent, async (req, res) => {
   const { page, pageSize, sort, ...filter } = parseInput(listSubmissionsQuery, req.query);
-  res.json(await listFeed(filter, sort, page, pageSize, res.locals.authUserId));
+  res.json(await listPublicSubmissions(filter, sort, page, pageSize, res.locals.authUserId));
 });
 
 forumRouter.get('/me/submissions', ...student, async (req, res) => {
   const { page, pageSize, ...filter } = parseInput(mySubmissionsQuery, req.query);
-  res.json(await listMine(res.locals.authUserId!, filter, page, pageSize));
+  res.json(await listMySubmissions(res.locals.authUserId!, filter, page, pageSize));
 });
 
 forumRouter.get('/submissions/:submissionId', readAccessTokenIfPresent, async (req, res) => {

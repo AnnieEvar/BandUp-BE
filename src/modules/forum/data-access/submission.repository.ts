@@ -1,12 +1,57 @@
 import { prisma } from '../../../prisma.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
-import type { ForumSkill, SubmissionVisibility, WritingCategory } from '../../../generated/prisma/enums.js';
+import type {
+  ForumSectionStatus,
+  ForumSkill,
+  SubmissionVisibility,
+  UserStatus,
+  WritingCategory,
+} from '../../../generated/prisma/enums.js';
 
 export type FeedFilter = {
   sectionId?: string;
   skill?: ForumSkill;
   part?: number;
   category?: WritingCategory;
+};
+
+export type MineFilter = { sectionId?: string; skill?: ForumSkill };
+
+export type AuthorRow = {
+  id: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  status: UserStatus;
+  deletedAt: Date | null;
+};
+
+export type SubmissionRow = {
+  id: string;
+  authorId: string;
+  visibility: SubmissionVisibility;
+  durationSeconds: number;
+  editedAt: Date | null;
+  deletedAt: Date | null;
+  createdAt: Date;
+  section: {
+    id: string;
+    skill: ForumSkill;
+    part: number;
+    category: WritingCategory | null;
+    title: string;
+    status: ForumSectionStatus;
+  };
+  author: AuthorRow;
+  answers: {
+    id: string;
+    textContent: string | null;
+    audioKey: string | null;
+    durationSeconds: number | null;
+    wordCount: number | null;
+    question: { id: string; questionOrder: number; content: string; imageUrl: string | null };
+  }[];
+  votes: { id: string }[];
+  _count: { votes: number; comments: number };
 };
 
 function submissionSelect(viewerId: string | null) {
@@ -25,6 +70,8 @@ function submissionSelect(viewerId: string | null) {
       select: {
         id: true,
         textContent: true,
+        audioKey: true,
+        durationSeconds: true,
         wordCount: true,
         question: { select: { id: true, questionOrder: true, content: true, imageUrl: true } },
       },
@@ -34,13 +81,18 @@ function submissionSelect(viewerId: string | null) {
   } satisfies Prisma.SubmissionSelect;
 }
 
-export type SubmissionRow = Prisma.SubmissionGetPayload<{ select: ReturnType<typeof submissionSelect> }>;
 
 function sectionWhere(filter: FeedFilter): Prisma.ForumSectionWhereInput {
   return { skill: filter.skill, part: filter.part, category: filter.category };
 }
 
-export async function findFeed(filter: FeedFilter, sort: 'new' | 'top', viewerId: string | null, page: number, pageSize: number) {
+export async function findPublicSubmissions(
+  filter: FeedFilter,
+  sort: 'new' | 'top',
+  viewerId: string | null,
+  page: number,
+  pageSize: number,
+): Promise<{ items: SubmissionRow[]; total: number }> {
   const where: Prisma.SubmissionWhereInput = {
     visibility: 'PUBLIC',
     deletedAt: null,
@@ -63,7 +115,12 @@ export async function findFeed(filter: FeedFilter, sort: 'new' | 'top', viewerId
   return { items, total };
 }
 
-export async function findMine(authorId: string, filter: Pick<FeedFilter, 'sectionId' | 'skill'>, page: number, pageSize: number) {
+export async function findSubmissionsByAuthor(
+  authorId: string,
+  filter: MineFilter,
+  page: number,
+  pageSize: number,
+): Promise<{ items: SubmissionRow[]; total: number }> {
   const where: Prisma.SubmissionWhereInput = {
     authorId,
     deletedAt: null,
@@ -83,7 +140,7 @@ export async function findMine(authorId: string, filter: Pick<FeedFilter, 'secti
   return { items, total };
 }
 
-export async function findSubmissionById(id: string, viewerId: string | null) {
+export async function findSubmissionById(id: string, viewerId: string | null): Promise<SubmissionRow | null> {
   return prisma.submission.findUnique({ where: { id }, select: submissionSelect(viewerId) });
 }
 
@@ -92,7 +149,7 @@ export async function insertSubmission(data: {
   authorId: string;
   visibility: SubmissionVisibility;
   durationSeconds: number;
-  answers: { questionId: string; textContent: string; wordCount: number }[];
+  answers: { questionId: string; textContent: string | null; wordCount: number | null; audioKey: string | null; durationSeconds: number | null }[];
 }) {
   const submission = await prisma.submission.create({
     data: {
@@ -116,4 +173,9 @@ export async function updateAnswers(submissionId: string, answers: { id: string;
 
 export async function updateSubmission(id: string, data: { visibility?: SubmissionVisibility; deletedAt?: Date }) {
   await prisma.submission.update({ where: { id }, data });
+}
+
+export async function findUsedAudioKeys(keys: string[]) {
+  const rows = await prisma.submissionAnswer.findMany({ where: { audioKey: { in: keys } }, select: { audioKey: true } });
+  return rows.map((row) => row.audioKey);
 }

@@ -54,7 +54,7 @@ export const openapiDocument = createDocument({
     { name: 'Question Groups', description: 'Groups of questions sharing one type and instruction (QB-18 – QB-21). Admin only.' },
     { name: 'Questions', description: 'Questions and answer keys (QB-22 – QB-24). Admin only.' },
     { name: 'Forum Sections', description: 'Writing tasks and Speaking parts for the forum (QB-28 – QB-37). Admin only.' },
-    { name: 'Media', description: 'Upload audio and images (MD-01). Admin only.' },
+    { name: 'Media', description: 'Upload audio and images (MD-01, admin) and Speaking recordings (MD-02, student).' },
     { name: 'Forum', description: 'Writing and Speaking posts: sections, submissions, comments, votes (FO-01 – FO-16). Public reads; posting needs a STUDENT account.' },
     { name: 'Practice', description: 'Student catalog (public) and attempts (STUDENT only) (PR-01 – PR-09).' },
   ],

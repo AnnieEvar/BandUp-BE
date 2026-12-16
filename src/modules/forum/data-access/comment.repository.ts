@@ -1,5 +1,21 @@
 import { prisma } from '../../../prisma.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
+import type { AuthorRow } from './submission.repository.js';
+
+export type CommentRow = {
+  id: string;
+  submissionId: string;
+  parentId: string | null;
+  answerId: string | null;
+  authorId: string;
+  content: string;
+  editedAt: Date | null;
+  deletedAt: Date | null;
+  createdAt: Date;
+  author: AuthorRow;
+  votes: { id: string }[];
+  _count: { votes: number };
+};
 
 function commentSelect(viewerId: string | null) {
   return {
@@ -18,9 +34,8 @@ function commentSelect(viewerId: string | null) {
   } satisfies Prisma.CommentSelect;
 }
 
-export type CommentRow = Prisma.CommentGetPayload<{ select: ReturnType<typeof commentSelect> }>;
 
-export async function findComments(submissionId: string, viewerId: string | null) {
+export async function findComments(submissionId: string, viewerId: string | null): Promise<CommentRow[]> {
   return prisma.comment.findMany({
     where: { submissionId },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -28,11 +43,11 @@ export async function findComments(submissionId: string, viewerId: string | null
   });
 }
 
-export async function findCommentById(id: string, viewerId: string | null) {
+export async function findCommentById(id: string, viewerId: string | null): Promise<CommentRow | null> {
   return prisma.comment.findUnique({ where: { id }, select: commentSelect(viewerId) });
 }
 
-export async function findAnswerOwner(answerId: string) {
+export async function findAnswerSubmissionId(answerId: string) {
   return prisma.submissionAnswer.findUnique({ where: { id: answerId }, select: { submissionId: true } });
 }
 

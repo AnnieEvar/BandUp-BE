@@ -1,38 +1,39 @@
 import type { SubmissionVisibility } from '../../../generated/prisma/enums.js';
 import { AppError } from '../../../shared/errors/app-error.js';
+import { checkSpeakingAudio, createListenUrl } from '../../media/domain/media.service.js';
 import { findSectionView } from '../data-access/section.repository.js';
 import {
-  findFeed,
-  findMine,
-  findSubmissionById,
+  findPublicSubmissions,
+  findSubmissionsByAuthor,
+  findUsedAudioKeys,
   insertSubmission,
   updateAnswers,
   updateSubmission,
   type FeedFilter,
+  type MineFilter,
   type SubmissionRow,
 } from '../data-access/submission.repository.js';
-import { canView, loadViewer, type Viewer } from './access.js';
+import { getVisibleSubmission, loadViewer, type Viewer } from './access.js';
+import { formatAuthor } from './author.js';
 import { countWords } from './word-count.js';
 
 type WritingAnswer = { questionId: string; content: string };
+type AnswerInput = {
+  questionId: string;
+  content?: string;
+  audioKey?: string;
+  durationSeconds?: number;
+  transcript?: string;
+};
 
-export function toAuthor(author: SubmissionRow['author']) {
-  return {
-    id: author.id,
-    displayName: author.displayName,
-    avatarUrl: author.avatarUrl,
-    active: author.status === 'ACTIVE' && author.deletedAt === null,
-  };
-}
-
-function common(row: SubmissionRow) {
+function formatSubmissionBase(row: SubmissionRow) {
   const isDeleted = row.deletedAt !== null;
   const words = row.answers.map((answer) => answer.wordCount).filter((count) => count !== null);
 
   return {
     id: row.id,
     section: { id: row.section.id, skill: row.section.skill, part: row.section.part, category: row.section.category, title: row.section.title },
-    author: isDeleted ? null : toAuthor(row.author),
+    author: isDeleted ? null : formatAuthor(row.author),
     visibility: row.visibility,
     wordCount: isDeleted || words.length === 0 ? null : words.reduce((sum, count) => sum + count, 0),
     commentCount: row._count.comments,
@@ -43,29 +44,39 @@ function common(row: SubmissionRow) {
   };
 }
 
-function toSummary(row: SubmissionRow) {
-  const text = row.answers.find((answer) => answer.textContent)?.textContent ?? null;
-  return { ...common(row), excerpt: text ? text.slice(0, 300) : null };
+function formatSubmissionSummary(row: SubmissionRow) {
+  const text = row.section.skill === 'WRITING' ? row.answers[0]?.textContent ?? null : null;
+  return { ...formatSubmissionBase(row), excerpt: text ? text.slice(0, 300) : null };
 }
 
-function toDetail(row: SubmissionRow, viewer: Viewer) {
+// Guests never get a link; a missing private bucket hides the audio instead of failing the page.
+async function createListenUrlForViewer(key: string | null, viewer: Viewer) {
+  if (!key || !viewer) return null;
+  return createListenUrl(key).catch(() => null);
+}
+
+async function formatSubmissionDetail(row: SubmissionRow, viewer: Viewer) {
   const isDeleted = row.deletedAt !== null;
   const isAuthor = viewer?.id === row.authorId;
   const isOpen = !isDeleted && row.section.status === 'ACTIVE';
   const isMember = viewer !== null && viewer.role !== 'ADMIN';
 
   return {
-    ...common(row),
+    ...formatSubmissionBase(row),
     deleted: isDeleted,
     durationSeconds: row.durationSeconds,
     answers: isDeleted
       ? []
-      : row.answers.map((answer) => ({
-          id: answer.id,
-          question: answer.question,
-          content: answer.textContent,
-          wordCount: answer.wordCount,
-        })),
+      : await Promise.all(
+          row.answers.map(async (answer) => ({
+            id: answer.id,
+            question: answer.question,
+            content: answer.textContent,
+            wordCount: answer.wordCount,
+            durationSeconds: answer.durationSeconds,
+            audioUrl: await createListenUrlForViewer(answer.audioKey, viewer),
+          })),
+        ),
     permissions: {
       canEdit: isAuthor && isOpen && row.section.skill === 'WRITING',
       canChangeVisibility: isAuthor && !isDeleted,
@@ -76,51 +87,75 @@ function toDetail(row: SubmissionRow, viewer: Viewer) {
   };
 }
 
-export async function getVisible(id: string, viewer: Viewer) {
-  const row = await findSubmissionById(id, viewer?.id ?? null);
-  if (!row || !canView(viewer, row)) throw new AppError(404, 'NOT_FOUND', 'Submission not found');
-  return row;
-}
-
-async function getOwnLive(id: string, userId: string) {
+async function getOwnSubmissionForChange(id: string, userId: string) {
   const viewer = await loadViewer(userId);
-  const row = await getVisible(id, viewer);
+  const row = await getVisibleSubmission(id, viewer);
   if (row.authorId !== userId) throw new AppError(403, 'FORBIDDEN', 'Only the author can change this submission');
   if (row.deletedAt) throw new AppError(409, 'CONTENT_DELETED', 'The submission was deleted');
   return { row, viewer };
 }
 
-function checkWritingAnswers(questions: { id: string }[], answers: WritingAnswer[]) {
+function throwInvalidAnswers(message: string): never {
+  throw new AppError(400, 'VALIDATION_FAILED', 'Request is invalid', [{ path: 'answers', message }]);
+}
+
+function checkAnswersCoverQuestions(questions: { id: string }[], answers: { questionId: string }[]) {
   const expected = questions.map((question) => question.id).sort();
   const given = answers.map((answer) => answer.questionId).sort();
 
   if (expected.length !== given.length || expected.some((id, index) => id !== given[index])) {
-    throw new AppError(400, 'VALIDATION_FAILED', 'Request is invalid', [
-      { path: 'answers', message: 'Send exactly one answer for every question of the section' },
-    ]);
+    throwInvalidAnswers('Send exactly one answer for every question of the section');
   }
 }
 
-export async function listFeed(filter: FeedFilter, sort: 'new' | 'top', page: number, pageSize: number, userId?: string) {
-  const viewer = await loadViewer(userId);
-  const { items, total } = await findFeed(filter, sort, viewer?.id ?? null, page, pageSize);
-  return { items: items.map(toSummary), page, pageSize, total };
+function buildWritingAnswers(answers: AnswerInput[]) {
+  return answers.map((answer) => {
+    if (!answer.content || answer.audioKey || answer.durationSeconds !== undefined || answer.transcript) {
+      throwInvalidAnswers('A Writing answer has content only');
+    }
+    return { questionId: answer.questionId, textContent: answer.content, wordCount: countWords(answer.content), audioKey: null, durationSeconds: null };
+  });
 }
 
-export async function listMine(userId: string, filter: Pick<FeedFilter, 'sectionId' | 'skill'>, page: number, pageSize: number) {
-  const { items, total } = await findMine(userId, filter, page, pageSize);
-  return { items: items.map(toSummary), page, pageSize, total };
+async function buildSpeakingAnswers(userId: string, answers: AnswerInput[]) {
+  const rows = answers.map((answer) => {
+    if (!answer.audioKey || answer.durationSeconds === undefined || answer.content) {
+      throwInvalidAnswers('A Speaking answer has audioKey and durationSeconds (and an optional transcript)');
+    }
+    return { questionId: answer.questionId, textContent: answer.transcript ?? null, wordCount: null, audioKey: answer.audioKey, durationSeconds: answer.durationSeconds };
+  });
+
+  const keys = rows.map((row) => row.audioKey);
+  if (new Set(keys).size !== keys.length) throwInvalidAnswers('Each recording can be used once');
+  if ((await findUsedAudioKeys(keys)).length > 0) {
+    throw new AppError(409, 'AUDIO_ALREADY_USED', 'A recording already belongs to another submission');
+  }
+
+  // Ask the storage before writing anything, so no database connection waits on the network.
+  await checkSpeakingAudio(userId, keys.map((key, index) => ({ key, path: `answers.${index}.audioKey` })));
+  return rows;
+}
+
+export async function listPublicSubmissions(filter: FeedFilter, sort: 'new' | 'top', page: number, pageSize: number, userId?: string) {
+  const viewer = await loadViewer(userId);
+  const { items, total } = await findPublicSubmissions(filter, sort, viewer?.id ?? null, page, pageSize);
+  return { items: items.map(formatSubmissionSummary), page, pageSize, total };
+}
+
+export async function listMySubmissions(userId: string, filter: MineFilter, page: number, pageSize: number) {
+  const { items, total } = await findSubmissionsByAuthor(userId, filter, page, pageSize);
+  return { items: items.map(formatSubmissionSummary), page, pageSize, total };
 }
 
 export async function getSubmission(id: string, userId?: string) {
   const viewer = await loadViewer(userId);
-  return toDetail(await getVisible(id, viewer), viewer);
+  return formatSubmissionDetail(await getVisibleSubmission(id, viewer), viewer);
 }
 
 export async function createSubmission(
   sectionId: string,
   userId: string,
-  input: { visibility: SubmissionVisibility; durationSeconds: number; answers: WritingAnswer[] },
+  input: { visibility: SubmissionVisibility; durationSeconds: number; answers: AnswerInput[] },
 ) {
   const viewer = await loadViewer(userId);
   if (!viewer?.displayName) {
@@ -130,30 +165,27 @@ export async function createSubmission(
   const section = await findSectionView(sectionId);
   if (!section) throw new AppError(404, 'NOT_FOUND', 'Section not found');
   if (section.status !== 'ACTIVE') throw new AppError(409, 'SECTION_ARCHIVED', 'The section is archived');
-  if (section.skill !== 'WRITING') {
-    throw new AppError(422, 'SPEAKING_NOT_AVAILABLE', 'Speaking submissions are not available yet');
-  }
-  checkWritingAnswers(section.questions, input.answers);
+  checkAnswersCoverQuestions(section.questions, input.answers);
+
+  const answers = section.skill === 'WRITING'
+    ? buildWritingAnswers(input.answers)
+    : await buildSpeakingAnswers(userId, input.answers);
 
   const id = await insertSubmission({
     sectionId,
     authorId: userId,
     visibility: input.visibility,
     durationSeconds: input.durationSeconds,
-    answers: input.answers.map((answer) => ({
-      questionId: answer.questionId,
-      textContent: answer.content,
-      wordCount: countWords(answer.content),
-    })),
+    answers,
   });
   return getSubmission(id, userId);
 }
 
 export async function editSubmission(id: string, userId: string, answers: WritingAnswer[]) {
-  const { row } = await getOwnLive(id, userId);
+  const { row } = await getOwnSubmissionForChange(id, userId);
   if (row.section.skill !== 'WRITING') throw new AppError(422, 'NOT_EDITABLE', 'Speaking submissions cannot be edited');
   if (row.section.status !== 'ACTIVE') throw new AppError(409, 'SECTION_ARCHIVED', 'The section is archived');
-  checkWritingAnswers(row.answers.map((answer) => answer.question), answers);
+  checkAnswersCoverQuestions(row.answers.map((answer) => answer.question), answers);
 
   await updateAnswers(
     id,
@@ -167,12 +199,12 @@ export async function editSubmission(id: string, userId: string, answers: Writin
 }
 
 export async function changeVisibility(id: string, userId: string, visibility: SubmissionVisibility) {
-  await getOwnLive(id, userId);
+  await getOwnSubmissionForChange(id, userId);
   await updateSubmission(id, { visibility });
   return getSubmission(id, userId);
 }
 
 export async function deleteSubmission(id: string, userId: string) {
-  await getOwnLive(id, userId);
+  await getOwnSubmissionForChange(id, userId);
   await updateSubmission(id, { deletedAt: new Date() });
 }

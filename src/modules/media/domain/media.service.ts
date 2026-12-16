@@ -87,3 +87,68 @@ export async function checkMediaUrl(url: string | null | undefined, kind: MediaK
     throw new AppError(422, 'MEDIA_INVALID', 'The file cannot be used', [{ path, message: problem }]);
   }
 }
+
+const speaking = {
+  maxSize: 3 * MB,
+  urlSeconds: 15 * 60,
+  extensions: { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3' } as Record<string, string>,
+};
+
+function getPrivateStorage() {
+  if (!storage.privateStorage) {
+    throw new AppError(503, 'STORAGE_NOT_CONFIGURED', 'Private file storage is not configured');
+  }
+  return storage.privateStorage;
+}
+
+export async function createSpeakingUploads(userId: string, files: { contentType: string; size: number }[]) {
+  const store = getPrivateStorage();
+  const expiresAt = new Date(Date.now() + speaking.urlSeconds * 1000);
+
+  return {
+    files: await Promise.all(
+      files.map(async ({ contentType }) => {
+        const key = `speaking/${userId}/${randomUUID()}.${speaking.extensions[contentType]}`;
+        return {
+          key,
+          uploadUrl: await store.createUploadUrl(key, contentType, speaking.urlSeconds),
+          method: 'PUT',
+          headers: { 'Content-Type': contentType },
+          expiresAt,
+        };
+      }),
+    ),
+  };
+}
+
+// The key must be the student's own (speaking/<userId>/...), so nobody can submit someone else's recording.
+export async function checkSpeakingAudio(userId: string, keys: { key: string; path: string }[]) {
+  const store = getPrivateStorage();
+  const extensions = Object.values(speaking.extensions).join('|');
+  const ownKey = new RegExp(`^speaking/${userId}/[0-9a-f-]{36}\\.(${extensions})$`);
+
+  const badKeys = keys.filter(({ key }) => !ownKey.test(key));
+  if (badKeys.length > 0) {
+    throw new AppError(400, 'VALIDATION_FAILED', 'Request is invalid', badKeys.map(({ path }) => ({ path, message: 'Must be a key from MD-02' })));
+  }
+
+  let files;
+  try {
+    files = await Promise.all(keys.map(({ key }) => store.head(key)));
+  } catch {
+    throw new AppError(503, 'STORAGE_UNAVAILABLE', 'File storage is unavailable, try again later');
+  }
+
+  const problems = [];
+  for (const [index, file] of files.entries()) {
+    const { path } = keys[index];
+    if (!file) problems.push({ path, message: 'File not found in storage' });
+    else if (!speaking.extensions[file.contentType]) problems.push({ path, message: 'Wrong file type' });
+    else if (file.size > speaking.maxSize) problems.push({ path, message: 'File is larger than 3 MB' });
+  }
+  if (problems.length > 0) throw new AppError(422, 'MEDIA_INVALID', 'The file cannot be used', problems);
+}
+
+export async function createListenUrl(key: string) {
+  return getPrivateStorage().createDownloadUrl(key, speaking.urlSeconds);
+}
