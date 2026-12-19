@@ -48,7 +48,7 @@ function readTrustedOrigins(nodeEnv: string, port: number): readonly string[] {
 
     return Object.freeze([
       `http://localhost:${port}`,
-      'http://localhost:5173',
+      'http://localhost:5190',
     ]);
   }
 
