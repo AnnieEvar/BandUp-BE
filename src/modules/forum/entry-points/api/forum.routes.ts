@@ -23,6 +23,7 @@ import {
   editSubmissionBody,
   forumSectionIdParams,
   listSectionsQuery,
+  submitHeaders,
   listSubmissionsQuery,
   mySubmissionsQuery,
   submissionIdParams,
@@ -49,8 +50,10 @@ forumRouter.get('/sections/:sectionId', readAccessTokenIfPresent, async (req, re
 
 forumRouter.post('/sections/:sectionId/submissions', ...student, submitLimit, async (req, res) => {
   const { sectionId } = parseInput(forumSectionIdParams, req.params);
+  const { 'idempotency-key': idempotencyKey } = parseInput(submitHeaders, req.headers);
   const body = parseInput(createSubmissionBody, req.body);
-  res.status(201).json(await createSubmission(sectionId, res.locals.authUserId!, body));
+  const { created, submission } = await createSubmission(sectionId, res.locals.authUserId!, body, idempotencyKey);
+  res.status(created ? 201 : 200).json(submission);
 });
 
 forumRouter.get('/submissions', readAccessTokenIfPresent, async (req, res) => {

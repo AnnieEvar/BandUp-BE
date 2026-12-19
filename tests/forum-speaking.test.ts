@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import request from 'supertest';
 
@@ -10,7 +11,6 @@ if (!testDatabaseUrl) {
   process.env.DATABASE_URL = testDatabaseUrl;
   process.env.NODE_ENV = 'test';
   process.env.JWT_ACCESS_SECRET ??= 'access-token-test-secret-longer-than-32-characters';
-  process.env.JWT_REFRESH_SECRET ??= 'refresh-token-test-secret-longer-than-32-characters';
   process.env.TRUSTED_ORIGINS = 'http://localhost:3000';
 
   const [{ app }, { prisma }, { createAccessToken }, { useStorageForTests }, { MemoryObjectStorage }] = await Promise.all([
@@ -207,6 +207,36 @@ if (!testDatabaseUrl) {
       const response = await get(`/forum/submissions/${submissionId}`, cookies.an);
       assert.equal(response.body.deleted, true);
       assert.deepEqual(response.body.answers, []);
+    });
+  });
+
+  describe('Idempotency-Key khi nộp lại sau timeout', () => {
+    const submit = (body: object, key: string, cookie = cookies.an) =>
+      request(app).post(`/api/v1/forum/sections/${sectionId}/submissions`)
+        .set('Cookie', cookie).set('Origin', origin).set('Idempotency-Key', key).send(body);
+
+    test('gửi lại cùng key và cùng file ghi âm → 200 với đúng bài cũ, không tạo bài thứ hai', async () => {
+      const key = randomUUID();
+      const body = speakingBody(await uploadRecordings(cookies.an, 2));
+
+      const first = await submit(body, key);
+      assert.equal(first.status, 201);
+      const retry = await submit(body, key);
+      assert.equal(retry.status, 200);
+      assert.equal(retry.body.id, first.body.id);
+      assert.equal(await prisma.submission.count({ where: { idempotencyKey: key } }), 1);
+    });
+
+    test('key giống nhau của hai học viên khác nhau không đụng nhau; key không phải UUID → 400', async () => {
+      const key = randomUUID();
+      const an = await submit(speakingBody(await uploadRecordings(cookies.an, 2)), key);
+      const binh = await submit(speakingBody(await uploadRecordings(cookies.binh, 2)), key, cookies.binh);
+      assert.equal(an.status, 201);
+      assert.equal(binh.status, 201);
+      assert.notEqual(an.body.id, binh.body.id);
+
+      const bad = await submit(speakingBody(await uploadRecordings(cookies.an, 2)), 'not-a-uuid');
+      assert.equal(bad.status, 400);
     });
   });
 }

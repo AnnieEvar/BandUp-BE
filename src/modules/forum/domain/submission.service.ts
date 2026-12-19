@@ -4,6 +4,7 @@ import { checkSpeakingAudio, createListenUrl } from '../../media/domain/media.se
 import { findSectionView } from '../data-access/section.repository.js';
 import {
   findPublicSubmissions,
+  findSubmissionByIdempotencyKey,
   findSubmissionsByAuthor,
   findUsedAudioKeys,
   insertSubmission,
@@ -152,11 +153,27 @@ export async function getSubmission(id: string, userId?: string) {
   return formatSubmissionDetail(await getVisibleSubmission(id, viewer), viewer);
 }
 
+// A retry with the same idempotency key gets the first submission back (created: false).
+async function findRetried(userId: string, sectionId: string, idempotencyKey: string | undefined) {
+  if (!idempotencyKey) return null;
+  const existing = await findSubmissionByIdempotencyKey(userId, idempotencyKey);
+  if (!existing) return null;
+  if (existing.sectionId !== sectionId) {
+    throw new AppError(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used for another section');
+  }
+  return { created: false, submission: await getSubmission(existing.id, userId) };
+}
+
 export async function createSubmission(
   sectionId: string,
   userId: string,
   input: { visibility: SubmissionVisibility; durationSeconds: number; answers: AnswerInput[] },
+  idempotencyKey?: string,
 ) {
+  // Checked first: on a retry the recordings already belong to the first submission.
+  const retried = await findRetried(userId, sectionId, idempotencyKey);
+  if (retried) return retried;
+
   const viewer = await loadViewer(userId);
   if (!viewer?.displayName) {
     throw new AppError(422, 'DISPLAY_NAME_REQUIRED', 'Set a display name before posting');
@@ -176,9 +193,12 @@ export async function createSubmission(
     authorId: userId,
     visibility: input.visibility,
     durationSeconds: input.durationSeconds,
+    idempotencyKey: idempotencyKey ?? null,
     answers,
   });
-  return getSubmission(id, userId);
+  // Two requests with the same key at the same moment: the second insert is skipped.
+  if (!id) return (await findRetried(userId, sectionId, idempotencyKey))!;
+  return { created: true, submission: await getSubmission(id, userId) };
 }
 
 export async function editSubmission(id: string, userId: string, answers: WritingAnswer[]) {

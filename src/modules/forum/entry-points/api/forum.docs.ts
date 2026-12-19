@@ -13,6 +13,7 @@ import {
   mySubmissionsQuery,
   submissionIdParams,
   visibilityBody,
+  submitHeaders,
 } from './request-schemas.js';
 import { commentItem, commentList, forumSectionPage, forumSectionView, submissionDetail, submissionPage, voteResult } from './response-schemas.js';
 
@@ -84,17 +85,18 @@ export const forumPaths: ZodOpenApiPathsObject = {
       id: 'createSubmission',
       apiId: 'FO-03',
       summary: 'Submit an answer (STUDENT)',
-      description: 'Answer every question of the section. Needs a display name (PATCH /users/me). Writing: content. Speaking: upload the recordings with MD-02 first, then send each audioKey and durationSeconds; the files are checked in storage before saving.',
-      params: { path: forumSectionIdParams },
+      description: 'Answer every question of the section. Needs a display name (PATCH /users/me). Writing: content. Speaking: upload the recordings with MD-02 first, then send each audioKey and durationSeconds; the files are checked in storage before saving.\n\nSend an Idempotency-Key header so a retry after a timeout does not post twice: the same key returns the first submission with 200, even if it was deleted since.',
+      params: { path: forumSectionIdParams, header: submitHeaders },
       body: {
         schema: createSubmissionBody,
         example: { visibility: 'PUBLIC', durationSeconds: 2280, answers: [{ questionId: '00000000-0000-4000-8000-000000000001', content: 'In recent years...' }] },
       },
       responses: {
+        200: ok(submissionDetail, 'A retry with an Idempotency-Key already used for this section: the submission created the first time.'),
         201: ok(submissionDetail, 'Created.'),
         429: errors.rateLimited,
         404: sectionNotFound,
-        409: fail('SECTION_ARCHIVED (the section is INACTIVE) or AUDIO_ALREADY_USED (a recording belongs to another submission).'),
+        409: fail('SECTION_ARCHIVED (the section is INACTIVE), AUDIO_ALREADY_USED (a recording belongs to another submission) or IDEMPOTENCY_KEY_REUSED (the key was used for another section).'),
         422: fail('DISPLAY_NAME_REQUIRED, or MEDIA_INVALID (a recording is missing, of the wrong type or over 3 MB).'),
         503: fail('STORAGE_NOT_CONFIGURED or STORAGE_UNAVAILABLE (Speaking only).'),
       },

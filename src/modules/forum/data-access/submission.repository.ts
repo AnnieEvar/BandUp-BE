@@ -1,5 +1,5 @@
 import { prisma } from '../../../prisma.js';
-import type { Prisma } from '../../../generated/prisma/client.js';
+import { Prisma } from '../../../generated/prisma/client.js';
 import type {
   ForumSectionStatus,
   ForumSkill,
@@ -149,19 +149,38 @@ export async function insertSubmission(data: {
   authorId: string;
   visibility: SubmissionVisibility;
   durationSeconds: number;
+  idempotencyKey: string | null;
   answers: { questionId: string; textContent: string | null; wordCount: number | null; audioKey: string | null; durationSeconds: number | null }[];
-}) {
-  const submission = await prisma.submission.create({
-    data: {
-      sectionId: data.sectionId,
-      authorId: data.authorId,
-      visibility: data.visibility,
-      durationSeconds: data.durationSeconds,
-      answers: { create: data.answers },
-    },
-    select: { id: true },
+}): Promise<string | null> {
+  try {
+    const submission = await prisma.submission.create({
+      data: {
+        sectionId: data.sectionId,
+        authorId: data.authorId,
+        visibility: data.visibility,
+        durationSeconds: data.durationSeconds,
+        idempotencyKey: data.idempotencyKey,
+        answers: { create: data.answers },
+      },
+      select: { id: true },
+    });
+    return submission.id;
+  } catch (error) {
+    // Another request with the same key won the race.
+    const isKeyTaken = error instanceof Prisma.PrismaClientKnownRequestError
+      && error.code === 'P2002'
+      && data.idempotencyKey !== null
+      && await findSubmissionByIdempotencyKey(data.authorId, data.idempotencyKey) !== null;
+    if (isKeyTaken) return null;
+    throw error;
+  }
+}
+
+export async function findSubmissionByIdempotencyKey(authorId: string, idempotencyKey: string) {
+  return prisma.submission.findUnique({
+    where: { authorId_idempotencyKey: { authorId, idempotencyKey } },
+    select: { id: true, sectionId: true },
   });
-  return submission.id;
 }
 
 export async function updateAnswers(submissionId: string, answers: { id: string; textContent: string; wordCount: number }[]) {

@@ -81,3 +81,10 @@ export const createCommentBody = z
   .meta({ id: 'CreateCommentRequest' });
 
 export const editCommentBody = z.strictObject({ content: commentText }).meta({ id: 'EditCommentRequest' });
+
+export const submitHeaders = z.object({
+  'idempotency-key': z
+    .uuid()
+    .optional()
+    .meta({ description: 'A new UUID per click on Submit, reused when retrying. The same key returns the submission already created instead of a second one.' }),
+});
