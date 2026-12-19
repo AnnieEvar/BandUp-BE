@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import request from 'supertest';
 
@@ -10,7 +11,6 @@ if (!testDatabaseUrl) {
   process.env.DATABASE_URL = testDatabaseUrl;
   process.env.NODE_ENV = 'test';
   process.env.JWT_ACCESS_SECRET ??= 'access-token-test-secret-longer-than-32-characters';
-  process.env.JWT_REFRESH_SECRET ??= 'refresh-token-test-secret-longer-than-32-characters';
   process.env.TRUSTED_ORIGINS = 'http://localhost:3000';
 
   const [{ app }, { prisma }, { createAccessToken }, { countWords }] = await Promise.all([
@@ -218,6 +218,39 @@ if (!testDatabaseUrl) {
       assert.equal((await as(cookies.binh).put(`/submissions/${id}/visibility`, { visibility: 'PRIVATE' })).status, 200);
 
       await prisma.forumSection.update({ where: { id: task2Id }, data: { status: 'ACTIVE' } });
+    });
+  });
+
+  describe('Idempotency-Key khi nộp lại sau timeout', () => {
+    const submit = (section: string, body: object, key?: string) => {
+      const call = request(app).post(`${base}/sections/${section}/submissions`).set('Cookie', cookies.an).set('Origin', origin);
+      return (key ? call.set('Idempotency-Key', key) : call).send(body);
+    };
+
+    test('cùng key → trả bài đã tạo (200), không tạo thêm; không gửi key thì mỗi lần là một bài mới', async () => {
+      const key = randomUUID();
+      const first = await submit(task2Id, essay(task2QuestionId), key);
+      assert.equal(first.status, 201);
+
+      const retry = await submit(task2Id, essay(task2QuestionId, 'A different text sent by mistake.'), key);
+      assert.equal(retry.status, 200);
+      assert.equal(retry.body.id, first.body.id);
+      assert.equal(retry.body.answers[0].content, first.body.answers[0].content);
+
+      const a = await submit(task2Id, essay(task2QuestionId));
+      const b = await submit(task2Id, essay(task2QuestionId));
+      assert.equal(a.status, 201);
+      assert.notEqual(a.body.id, b.body.id);
+    });
+
+    test('dùng lại key cho section khác → 409 IDEMPOTENCY_KEY_REUSED', async () => {
+      const key = randomUUID();
+      assert.equal((await submit(task2Id, essay(task2QuestionId), key)).status, 201);
+
+      const other = await publishedSection({ skill: 'WRITING', part: 2, category: 'DISCUSSION', title: 'Another task' });
+      const reused = await submit(other.id, essay(other.questionId), key);
+      assert.equal(reused.status, 409);
+      assert.equal(errorCode(reused), 'IDEMPOTENCY_KEY_REUSED');
     });
   });
 }

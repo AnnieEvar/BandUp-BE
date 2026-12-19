@@ -15,7 +15,6 @@ if (!testDatabaseUrl) {
   process.env.DATABASE_URL = testDatabaseUrl;
   process.env.NODE_ENV = 'test';
   process.env.JWT_ACCESS_SECRET ??= 'access-token-test-secret-longer-than-32-characters';
-  process.env.JWT_REFRESH_SECRET ??= 'refresh-token-test-secret-longer-than-32-characters';
   process.env.TRUSTED_ORIGINS = 'http://localhost:3000';
 
   const [{ app }, { prisma }, { createAccessToken }, { changeTestStatus }, { changeSectionStatus }] = await Promise.all([
@@ -466,6 +465,111 @@ if (!testDatabaseUrl) {
       assert.equal(broken.body.myLastAttempt, null);
 
       assert.equal((await other.get(`/tests/${ids.test}`)).body.myLastAttempt, null);
+    });
+  });
+
+  describe('Source, lọc nhiều giá trị, lượt dở và lịch sử', () => {
+    let listeningTest = '';
+    let listeningSection = '';
+    let testAttempt = '';
+    let sectionAttempt = '';
+
+    before(async () => {
+      await prisma.practiceTest.update({ where: { id: ids.test }, data: { source: 'Cambridge 18' } });
+      const test = await prisma.practiceTest.create({
+        data: { skill: 'LISTENING', title: 'Cambridge 19 Listening 1', source: 'Cambridge 19', status: 'ACTIVE' },
+      });
+      listeningTest = test.id;
+      listeningSection = (await prisma.practiceSection.create({
+        data: {
+          practiceTestId: test.id, sectionOrder: 1, skill: 'LISTENING', title: 'Hotel booking', status: 'ACTIVE',
+          audioUrl: 'https://storage.test/audio/33333333-3333-4333-8333-333333333333.mp3', transcript: 'The hotel is called Kingston.',
+          groups: { create: [{
+            groupOrder: 1, questionType: 'GAP_FILLING', instruction: 'ONE WORD.', content: { text: 'Hotel: {{1}}' },
+            questions: { create: [{ questionOrder: 1, content: 'Hotel name', questionData: {}, answerData: { accepted: ['Kingston'] } }] },
+          }] },
+        },
+      })).id;
+    });
+
+    test('PR-10 trả các source của đề ACTIVE, lọc được theo skill', async () => {
+      assert.deepEqual((await api.get('/sources')).body.items, ['Cambridge 18', 'Cambridge 19']);
+      assert.deepEqual((await api.get('/sources?skill=LISTENING')).body.items, ['Cambridge 19']);
+    });
+
+    test('lọc bộ đề theo nhiều source (OR), kết quả có source', async () => {
+      const both = await api.get('/tests?source=Cambridge%2018&source=Cambridge%2019');
+      assert.equal(both.body.total, 2);
+
+      const one = await api.get('/tests?source=Cambridge%2019');
+      assert.deepEqual(one.body.items.map((test: any) => test.id), [listeningTest]);
+      assert.equal(one.body.items[0].source, 'Cambridge 19');
+      assert.equal((await api.get(`/tests/${listeningTest}`)).body.source, 'Cambridge 19');
+    });
+
+    test('lọc section theo nhiều dạng câu (OR) và kết hợp với source (AND); total tính sau khi lọc', async () => {
+      const types = await api.get('/sections?questionType=MATCHING_HEADINGS&questionType=GAP_FILLING');
+      assert.deepEqual(new Set(types.body.items.map((section: any) => section.id)), new Set([ids.s2, ids.s3, listeningSection]));
+      assert.equal(types.body.total, 3);
+
+      const gapsFromCambridge18 = await api.get('/sections?questionType=GAP_FILLING&source=Cambridge%2018');
+      assert.deepEqual(gapsFromCambridge18.body.items.map((section: any) => section.id), [ids.s2]);
+      assert.equal(gapsFromCambridge18.body.total, 1);
+
+      assert.equal((await api.get('/sections?questionType=NOT_A_TYPE')).status, 400);
+    });
+
+    test('PR-11 liệt kê lượt dở mới nhất trước; nộp xong thì biến mất', async () => {
+      testAttempt = (await other.post('/attempts', { practiceTestId: listeningTest })).body.id;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      sectionAttempt = (await other.post('/attempts', { sectionId: ids.s1 })).body.id;
+
+      const active = await other.get('/attempts/active');
+      assert.equal(active.status, 200);
+      assert.deepEqual(active.body.items.map((item: any) => item.id), [sectionAttempt, testAttempt]);
+
+      const [section, test] = active.body.items;
+      assert.equal(section.mode, 'SECTION');
+      assert.equal(section.deadlineAt, null);
+      assert.deepEqual(section.target, { id: ids.s1, title: 'The World Cup ball', part: 1, practiceTestTitle: 'Cambridge Test 1' });
+      assert.equal(test.mode, 'TEST');
+      assert.equal(test.skill, 'LISTENING');
+      assert.ok(test.deadlineAt);
+
+      assert.equal((await request(app).get(`${base}/attempts/active`)).status, 401);
+    });
+
+    test('lượt làm trả id bộ đề hoặc section; transcript chỉ có khi xem lại sau khi nộp', async () => {
+      const inProgress = await other.get(`/attempts/${testAttempt}`);
+      assert.equal(inProgress.body.practiceTestId, listeningTest);
+      assert.equal(inProgress.body.sectionId, null);
+      assert.equal('transcript' in inProgress.body.content.sections[0], false);
+      assert.deepEqual(inProgress.body.content.sections[0].groups[0].content, { text: 'Hotel: {{1}}' });
+
+      const [[questionId]] = await questionIdsOf(listeningSection);
+      const result = await other.post(`/attempts/${testAttempt}/submit`, { answers: [{ questionId, answer: { text: 'kingston' } }], annotations: [] });
+      assert.equal(result.status, 200);
+      assert.equal(result.body.content.sections[0].transcript, 'The hotel is called Kingston.');
+
+      const section = await other.post(`/attempts/${sectionAttempt}/submit`, { answers: [], annotations: [] });
+      assert.equal(section.body.sectionId, ids.s1);
+      assert.equal(section.body.content.sections[0].transcript, null);
+
+      assert.deepEqual((await other.get('/attempts/active')).body.items, []);
+    });
+
+    test('lịch sử lọc theo tên đề (cả tên bộ đề chứa section), theo bộ đề, theo section', async () => {
+      const ids_ = async (query: string) => (await other.get(`/attempts?${query}`)).body.items.map((item: any) => item.id);
+
+      assert.deepEqual(await ids_('q=cambridge%2019'), [testAttempt]);
+      assert.deepEqual(await ids_('q=world%20cup'), [sectionAttempt]);
+      assert.deepEqual(await ids_('q=Cambridge%20Test%201'), [sectionAttempt]);
+      assert.deepEqual(await ids_(`practiceTestId=${listeningTest}`), [testAttempt]);
+      assert.deepEqual(await ids_(`sectionId=${ids.s1}`), [sectionAttempt]);
+      assert.deepEqual(await ids_('skill=READING&q=hotel'), []);
+
+      const filtered = await other.get('/attempts?skill=LISTENING');
+      assert.equal(filtered.body.total, 1);
     });
   });
 }

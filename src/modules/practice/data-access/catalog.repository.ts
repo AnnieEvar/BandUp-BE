@@ -2,8 +2,9 @@ import { prisma } from '../../../prisma.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import type { PracticeSkill, QuestionType } from '../../../generated/prisma/enums.js';
 
-export type TestFilter = { skill?: PracticeSkill; q?: string };
-export type SectionFilter = { skill?: PracticeSkill; q?: string; part?: number; questionType?: QuestionType };
+// Several values of one filter are OR-ed; different filters are AND-ed.
+export type TestFilter = { skill?: PracticeSkill; q?: string; source?: string[] };
+export type SectionFilter = { skill?: PracticeSkill; q?: string; part?: number; questionType?: QuestionType[]; source?: string[] };
 
 const visible = { status: 'ACTIVE', deletedAt: null } as const;
 
@@ -31,6 +32,7 @@ export const sectionContentSelect = {
   sectionOrder: true,
   contentText: true,
   audioUrl: true,
+  transcript: true,
   groups: {
     orderBy: { groupOrder: 'asc' },
     select: {
@@ -49,7 +51,7 @@ export const sectionContentSelect = {
 } as const;
 
 export async function findActiveTests(filter: TestFilter, page: number, pageSize: number) {
-  const where: Prisma.PracticeTestWhereInput = { ...visible, skill: filter.skill };
+  const where: Prisma.PracticeTestWhereInput = { ...visible, skill: filter.skill, source: filter.source ? { in: filter.source } : undefined };
   if (filter.q) {
     where.OR = [
       { title: { contains: filter.q, mode: 'insensitive' } },
@@ -62,7 +64,7 @@ export async function findActiveTests(filter: TestFilter, page: number, pageSize
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     skip: (page - 1) * pageSize,
     take: pageSize,
-    select: { id: true, skill: true, title: true, topic: true, coverImageUrl: true, createdAt: true },
+    select: { id: true, skill: true, title: true, topic: true, source: true, coverImageUrl: true, createdAt: true },
   });
   const total = await prisma.practiceTest.count({ where });
 
@@ -77,6 +79,7 @@ export async function findActiveTestById(id: string) {
       skill: true,
       title: true,
       topic: true,
+      source: true,
       coverImageUrl: true,
       createdAt: true,
       sections: {
@@ -93,7 +96,8 @@ export async function findActiveSections(filter: SectionFilter, page: number, pa
     skill: filter.skill,
     sectionOrder: filter.part,
     title: filter.q ? { contains: filter.q, mode: 'insensitive' } : undefined,
-    groups: filter.questionType ? { some: { questionType: filter.questionType } } : undefined,
+    groups: filter.questionType ? { some: { questionType: { in: filter.questionType } } } : undefined,
+    practiceTest: filter.source ? { source: { in: filter.source } } : undefined,
   };
 
   const items = await prisma.practiceSection.findMany({
@@ -106,6 +110,16 @@ export async function findActiveSections(filter: SectionFilter, page: number, pa
   const total = await prisma.practiceSection.count({ where });
 
   return { items, total };
+}
+
+export async function findActiveSources(skill?: PracticeSkill) {
+  const rows = await prisma.practiceTest.findMany({
+    where: { ...visible, skill, source: { not: null } },
+    distinct: ['source'],
+    orderBy: { source: 'asc' },
+    select: { source: true },
+  });
+  return rows.map((row) => row.source!);
 }
 
 export async function findActiveSectionById(id: string) {

@@ -6,6 +6,12 @@ const page = z.coerce.number().int().min(1).default(1);
 const pageSize = z.coerce.number().int().min(1).max(100).default(20);
 const search = z.string().trim().min(1).max(100);
 
+// ?questionType=A&questionType=B arrives as an array, a single value as a string.
+function manyOf<Item extends z.ZodType>(item: Item) {
+  return z.preprocess((value) => (typeof value === 'string' ? [value] : value), z.array(item).min(1).max(20));
+}
+const source = z.string().trim().min(1).max(100);
+
 export const testIdParams = z.object({ testId: z.uuid() });
 export const sectionIdParams = z.object({ sectionId: z.uuid() });
 export const attemptIdParams = z.object({ attemptId: z.uuid() });
@@ -15,7 +21,10 @@ export const listTestsQuery = z.strictObject({
   pageSize,
   skill: skill.optional(),
   q: search.optional().meta({ description: 'Search in title and topic.' }),
+  source: manyOf(source).optional().meta({ description: 'Repeat to match any of several sources: ?source=Cambridge 18&source=Cambridge 19. Exact value from GET /practice/sources.' }),
 });
+
+export const listSourcesQuery = z.strictObject({ skill: skill.optional() });
 
 export const listSectionsQuery = z.strictObject({
   page,
@@ -29,7 +38,10 @@ export const listSectionsQuery = z.strictObject({
     .max(4)
     .optional()
     .meta({ description: 'Position inside its test: Reading 1–3, Listening 1–4. Only sections that belong to a test match.' }),
-  questionType: z.enum(QuestionType).optional().meta({ description: 'Sections with at least one group of this type.' }),
+  questionType: manyOf(z.enum(QuestionType))
+    .optional()
+    .meta({ description: 'Repeat for several types: sections with at least one group of any of them.' }),
+  source: manyOf(source).optional().meta({ description: 'Sections of a test from any of these sources. Standalone sections never match.' }),
 });
 
 export const listAttemptsQuery = z.strictObject({
@@ -37,6 +49,9 @@ export const listAttemptsQuery = z.strictObject({
   pageSize,
   skill: skill.optional(),
   mode: z.enum(['TEST', 'SECTION']).optional(),
+  q: search.optional().meta({ description: 'Search in the title of the test or section, and of the test a section belongs to.' }),
+  practiceTestId: z.uuid().optional().meta({ description: 'Only full-test attempts of this test.' }),
+  sectionId: z.uuid().optional().meta({ description: 'Only section-practice attempts of this section.' }),
 });
 
 export const startAttemptBody = z

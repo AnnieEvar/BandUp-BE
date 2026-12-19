@@ -28,6 +28,7 @@ const testInfo = {
   skill,
   title: z.string().meta({ example: 'Cambridge 18 Test 1' }),
   topic: z.string().nullable(),
+  source: z.string().nullable().meta({ example: 'Cambridge 18' }),
   coverImageUrl,
   createdAt: timestamp,
   totalQuestions: z.int().meta({ example: 40 }),
@@ -87,7 +88,7 @@ const reviewQuestion = {
   score: z.int().min(0),
 };
 
-function contentWith<Question extends z.ZodRawShape>(questionFields: Question, id: string) {
+function contentWith<Question extends z.ZodRawShape, Extra extends z.ZodRawShape>(questionFields: Question, sectionExtra: Extra, id: string) {
   return z
     .strictObject({
       sections: z.array(
@@ -98,12 +99,13 @@ function contentWith<Question extends z.ZodRawShape>(questionFields: Question, i
           title: z.string(),
           contentText: z.string().nullable(),
           audioUrl: z.string().nullable(),
+          ...sectionExtra,
           groups: z.array(
             z.strictObject({
               id: z.uuid(),
               questionType,
               instruction: z.string(),
-              content: anyJson('Display-only JSON, or null.'),
+              content: anyJson('Display-only JSON, or null. {{n}} in a string marks where question n of this group (1-based) goes.'),
               imageUrl: z.string().nullable(),
               sharedOptions: anyJson('Options shared by the group, or null.'),
               questions: z.array(z.strictObject(questionFields)),
@@ -127,15 +129,21 @@ const annotation = z
   })
   .meta({ id: 'Annotation' });
 
+const targetIds = {
+  practiceTestId: z.uuid().nullable().meta({ description: 'Set for a full-test attempt. Use it to retake the same test.' }),
+  sectionId: z.uuid().nullable().meta({ description: 'Set for a section attempt. Use it to retake the same section.' }),
+};
+
 export const attemptInProgress = z
   .strictObject({
     id: z.uuid(),
     status: z.literal('IN_PROGRESS'),
     mode,
+    ...targetIds,
     startedAt: timestamp,
     timeLimitMinutes: z.int().nullable(),
     deadlineAt: timestamp.nullable().meta({ description: 'startedAt + timeLimitMinutes; null for a section. The FE submits at this time.' }),
-    content: contentWith(question, 'PracticeContent').meta({ description: 'Never contains answerData or explanation.' }),
+    content: contentWith(question, {}, 'PracticeContent').meta({ description: 'Never contains answerData, explanation or transcript.' }),
   })
   .meta({ id: 'AttemptInProgress' });
 
@@ -144,6 +152,7 @@ export const attemptResult = z
     id: z.uuid(),
     status: z.literal('SUBMITTED'),
     mode,
+    ...targetIds,
     startedAt: timestamp,
     submittedAt: timestamp,
     durationSeconds: z.int(),
@@ -151,24 +160,32 @@ export const attemptResult = z
     score: z.int(),
     maxScore: z.int(),
     band,
-    content: contentWith(reviewQuestion, 'ReviewContent'),
+    content: contentWith(
+      reviewQuestion,
+      { transcript: z.string().nullable().meta({ description: 'Listening transcript, or null.' }) },
+      'ReviewContent',
+    ),
     annotations: z.array(annotation),
   })
   .meta({ id: 'AttemptResult' });
 
 export const attempt = z.discriminatedUnion('status', [attemptInProgress, attemptResult]);
 
+const target = z
+  .strictObject({
+    id: z.uuid().meta({ description: 'The test id (TEST) or section id (SECTION).' }),
+    title: z.string(),
+    part: z.int().nullable(),
+    practiceTestTitle: z.string().nullable(),
+  })
+  .meta({ id: 'AttemptTarget' });
+
 const historyItem = z
   .strictObject({
     id: z.uuid(),
     mode,
     skill,
-    target: z.strictObject({
-      id: z.uuid(),
-      title: z.string(),
-      part: z.int().nullable(),
-      practiceTestTitle: z.string().nullable(),
-    }),
+    target,
     score: z.int(),
     maxScore: z.int(),
     band,
@@ -181,3 +198,23 @@ export const studentTestPage = pageOf(studentTestSummary, 'StudentTestPage');
 export const studentSectionPage = pageOf(studentSection, 'StudentSectionPage');
 export const attemptHistoryPage = pageOf(historyItem, 'AttemptHistoryPage');
 export const annotationList = z.strictObject({ annotations: z.array(annotation) }).meta({ id: 'AnnotationList' });
+
+export const activeAttemptList = z
+  .strictObject({
+    items: z.array(
+      z.strictObject({
+        id: z.uuid(),
+        mode,
+        skill,
+        target,
+        startedAt: timestamp,
+        timeLimitMinutes: z.int().nullable(),
+        deadlineAt: timestamp.nullable(),
+      }),
+    ),
+  })
+  .meta({ id: 'ActiveAttemptList' });
+
+export const sourceList = z
+  .strictObject({ items: z.array(z.string()).meta({ description: 'Sorted, without duplicates.', example: ['Cambridge 18', 'Cambridge 19'] }) })
+  .meta({ id: 'SourceList' });

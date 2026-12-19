@@ -17,7 +17,6 @@ if (!testDatabaseUrl) {
   process.env.DATABASE_URL = testDatabaseUrl;
   process.env.NODE_ENV = 'test';
   process.env.JWT_ACCESS_SECRET ??= 'access-token-test-secret-longer-than-32-characters';
-  process.env.JWT_REFRESH_SECRET ??= 'refresh-token-test-secret-longer-than-32-characters';
   process.env.TRUSTED_ORIGINS = 'http://localhost:3000';
 
   const [{ app }, { prisma }, { createAccessToken }, { useStorageForTests }, { MemoryObjectStorage }] = await Promise.all([
@@ -309,6 +308,125 @@ if (!testDatabaseUrl) {
       const page = await api.get('/practice-tests?page=1&pageSize=1');
       assert.deepEqual(Object.keys(page.body).sort(), ['items', 'page', 'pageSize', 'total']);
       assert.equal(page.body.items.length, 1);
+    });
+  });
+
+  describe('Source, transcript và ô trống {{n}}', () => {
+    test('bộ đề có source; sửa được; chuỗi rỗng → 400', async () => {
+      const created = await api.post('/practice-tests', { title: 'Source test', skill: 'READING', source: 'Cambridge 18' });
+      assert.equal(created.status, 201);
+      assert.equal(created.body.source, 'Cambridge 18');
+
+      const edited = await api.patch(`/practice-tests/${created.body.id}`, { source: null });
+      assert.equal(edited.body.source, null);
+      assert.equal((await api.post('/practice-tests', { title: 'x', skill: 'READING', source: '  ' })).status, 400);
+    });
+
+    test('transcript chỉ cho LISTENING', async () => {
+      const listening = await api.post('/practice-sections', {
+        title: 'Part 1', skill: 'LISTENING', audioUrl: `https://storage.test/${audioKey}`, transcript: 'Woman: Hello.',
+      });
+      assert.equal(listening.status, 201);
+      assert.equal(listening.body.transcript, 'Woman: Hello.');
+
+      const reading = await api.post('/practice-sections', { title: 'P', skill: 'READING', contentText: 'A passage.', transcript: 'No.' });
+      assert.equal(reading.status, 422);
+      assert.equal(reading.body.error.details[0].path, 'transcript');
+    });
+
+    test('{{n}} sai số câu hoặc lặp lại → publishCheck báo BLANK_MARKER_INVALID; đúng thì không', async () => {
+      const gaps = (text: string) => ({
+        questionType: 'GAP_FILLING',
+        instruction: 'ONE WORD ONLY.',
+        content: { rows: [{ text }] },
+        questions: [
+          { content: 'Gap 1', questionData: {}, answerData: { accepted: ['a'] } },
+          { content: 'Gap 2', questionData: {}, answerData: { accepted: ['b'] } },
+        ],
+      });
+
+      const wrong = await createReading('Markers wrong', [gaps('The {{1}} and the {{3}}.')]);
+      const codes = wrong.body.publishCheck.issues.map((issue: { code: string }) => issue.code);
+      assert.deepEqual(codes, ['BLANK_MARKER_INVALID']);
+      assert.equal(wrong.body.publishCheck.issues[0].path, 'groups.0.content');
+
+      const twice = await createReading('Markers twice', [gaps('{{1}} {{1}} {{2}}')]);
+      assert.equal(twice.body.publishCheck.ready, false);
+
+      const right = await createReading('Markers right', [gaps('The {{ 1 }} and the {{2}}.')]);
+      assert.equal(right.body.publishCheck.ready, true);
+    });
+  });
+
+  describe('QB-38: import cả bộ đề', () => {
+    const passage = (index: number, count: number) => ({
+      title: `Passage ${index}`,
+      contentText: `Passage ${index} text.`,
+      groups: [tfngGroup(count)],
+    });
+    const readingTest = (sections: object[]) => ({ title: 'Imported Reading', skill: 'READING', source: 'Cambridge 17', sections });
+    const countTests = () => prisma.practiceTest.count({ where: { title: 'Imported Reading' } });
+
+    test('dryRun: hợp lệ → 200 kèm publishCheck, không lưu gì', async () => {
+      const response = await api.post('/practice-tests/import?dryRun=true', readingTest([passage(1, 13), passage(2, 13), passage(3, 14)]));
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.body, { valid: true, publishCheck: { ready: true, issues: [] } });
+      assert.equal(await countTests(), 0);
+    });
+
+    test('import thật: một bộ đề DRAFT, đúng thứ tự part, công bố được ngay', async () => {
+      const response = await api.post('/practice-tests/import', readingTest([passage(1, 13), passage(2, 13), passage(3, 14)]));
+      assert.equal(response.status, 201);
+      assert.equal(response.body.status, 'DRAFT');
+      assert.equal(response.body.source, 'Cambridge 17');
+      assert.deepEqual(response.body.sections.map((section: { title: string }) => section.title), ['Passage 1', 'Passage 2', 'Passage 3']);
+      assert.equal(response.body.totalUnits, 40);
+      assert.equal(response.body.publishCheck.ready, true);
+
+      const published = await api.put(`/practice-tests/${response.body.id}/status`, { status: 'ACTIVE' });
+      assert.equal(published.status, 200);
+      await api.put(`/practice-tests/${response.body.id}/status`, { status: 'INACTIVE' });
+      await prisma.practiceTest.update({ where: { id: response.body.id }, data: { title: 'Imported and published' } });
+    });
+
+    test('đề chưa đủ vẫn import được; publishCheck nói còn thiếu gì', async () => {
+      const response = await api.post('/practice-tests/import', readingTest([passage(1, 5)]));
+      assert.equal(response.status, 201);
+      const codes = response.body.publishCheck.issues.map((issue: { code: string }) => issue.code);
+      assert.deepEqual(codes.sort(), ['QUESTION_COUNT_INVALID', 'SECTION_COUNT_INVALID']);
+    });
+
+    test('422 liệt kê mọi lỗi nghiệp vụ, không lưu gì', async () => {
+      const before = await countTests();
+      const response = await api.post('/practice-tests/import', readingTest([
+        passage(1, 1),
+        { title: 'No passage', groups: [] },
+        { ...passage(3, 1), transcript: 'Not for reading' },
+        passage(4, 1),
+      ]));
+      assert.equal(response.status, 422);
+      assert.equal(errorCode(response), 'BUSINESS_RULE_VIOLATION');
+      const paths = response.body.error.details.map((detail: { path: string }) => detail.path);
+      assert.deepEqual(paths, ['sections', 'sections.1.contentText', 'sections.2.transcript']);
+      assert.equal(await countTests(), before);
+    });
+
+    test('400 trỏ đúng đường dẫn câu hỏi sai; file media chưa upload → 422 MEDIA_INVALID; đều không lưu gì', async () => {
+      const before = await prisma.practiceTest.count();
+      const badAnswer = readingTest([{ ...passage(1, 1), groups: [{ ...tfngGroup(1), questions: [tfng('S', 'MAYBE')] }] }]);
+      const invalid = await api.post('/practice-tests/import', badAnswer);
+      assert.equal(invalid.status, 400);
+      assert.ok(invalid.body.error.details.some((detail: { path: string }) => detail.path.startsWith('sections.0.groups.0')));
+
+      const missingAudio = await api.post('/practice-tests/import', {
+        title: 'Imported Listening', skill: 'LISTENING',
+        sections: [{ title: 'Part 1', audioUrl: 'https://storage.test/audio/99999999-9999-4999-8999-999999999999.mp3', groups: [] }],
+      });
+      assert.equal(missingAudio.status, 422);
+      assert.equal(errorCode(missingAudio), 'MEDIA_INVALID');
+      assert.equal(missingAudio.body.error.details[0].path, 'sections.0.audioUrl');
+
+      assert.equal(await prisma.practiceTest.count(), before);
     });
   });
 }

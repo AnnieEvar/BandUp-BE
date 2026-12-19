@@ -4,6 +4,20 @@ import { groupSchema } from '../../domain/question-types.js';
 const title = z.string().trim().min(1).max(200);
 const skill = z.enum(['READING', 'LISTENING']);
 const topic = z.string().trim().min(1).max(100).nullable();
+const source = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .nullable()
+  .meta({ description: 'Where the test comes from, e.g. "Cambridge 18". Free text; students filter by the exact value.' });
+const transcript = z
+  .string()
+  .trim()
+  .min(1)
+  .max(50_000)
+  .nullable()
+  .meta({ description: 'LISTENING only. Plain text; students see it only when reviewing a submitted attempt.' });
 const contentText = z.string().trim().min(1).max(50_000).nullable();
 const mediaUrl = z
   .url({ protocol: /^https$/ })
@@ -43,10 +57,12 @@ export const statusBody = z
 
 export const coverBody = z.strictObject({ coverImageUrl: mediaUrl }).meta({ id: 'CoverRequest' });
 
-export const createTestBody = z.strictObject({ title, skill, topic: topic.optional() }).meta({ id: 'CreatePracticeTestRequest' });
+export const createTestBody = z
+  .strictObject({ title, skill, topic: topic.optional(), source: source.optional() })
+  .meta({ id: 'CreatePracticeTestRequest' });
 
 export const editTestBody = z
-  .strictObject({ title: title.optional(), skill: skill.optional(), topic: topic.optional() })
+  .strictObject({ title: title.optional(), skill: skill.optional(), topic: topic.optional(), source: source.optional() })
   .refine(notEmpty, 'Send at least one field')
   .meta({ id: 'UpdatePracticeTestRequest', description: 'Send at least one field.' });
 
@@ -58,6 +74,7 @@ export const createSectionBody = z
     skill,
     contentText: contentText.optional(),
     audioUrl: mediaUrl.optional(),
+    transcript: transcript.optional(),
     groups: z.array(groupSchema).max(50).optional().meta({ description: 'Stored in array order (groupOrder 1..n).' }),
   })
   .meta({ id: 'CreatePracticeSectionRequest', description: 'READING needs contentText; LISTENING needs audioUrl.' });
@@ -68,6 +85,7 @@ export const editSectionBody = z
     skill: skill.optional(),
     contentText: contentText.optional(),
     audioUrl: mediaUrl.optional(),
+    transcript: transcript.optional(),
   })
   .refine(notEmpty, 'Send at least one field')
   .meta({ id: 'UpdatePracticeSectionRequest', description: 'Send at least one field.' });
@@ -169,3 +187,31 @@ export const editForumQuestionBody = z
   .strictObject({ ...forumQuestionFields, content: forumQuestionFields.content.optional() })
   .refine(notEmpty, 'Send at least one field')
   .meta({ id: 'UpdateForumQuestionRequest', description: 'Send at least one field.' });
+
+const importSection = z
+  .strictObject({
+    title,
+    contentText: contentText.optional(),
+    audioUrl: mediaUrl.optional(),
+    transcript: transcript.optional(),
+    groups: z.array(groupSchema).max(50).default([]).meta({ description: 'Stored in array order (groupOrder 1..n).' }),
+  })
+  .meta({ id: 'ImportPracticeSectionInput', description: 'Same fields as QB-09 without skill: every section takes the skill of the test.' });
+
+export const importTestBody = z
+  .strictObject({
+    title,
+    skill,
+    topic: topic.optional(),
+    source: source.optional(),
+    sections: z.array(importSection).min(1).max(4).meta({ description: 'Parts in order: section i becomes part i+1. At most 3 for READING, 4 for LISTENING.' }),
+  })
+  .meta({ id: 'ImportPracticeTestRequest' });
+
+export const importTestQuery = z.strictObject({
+  dryRun: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true')
+    .meta({ description: 'true = only check, save nothing.' }),
+});

@@ -7,6 +7,7 @@ import {
   deleteTest,
   editTest,
   getTest,
+  importTest,
   listTests,
   reorderSections,
   restoreTest,
@@ -15,6 +16,8 @@ import {
   coverBody,
   createTestBody,
   editTestBody,
+  importTestBody,
+  importTestQuery,
   listTestsQuery,
   sectionOrderBody,
   statusBody,
@@ -26,6 +29,13 @@ export const practiceTestRouter = Router();
 practiceTestRouter.post('/', async (req, res) => {
   const body = parseInput(createTestBody, req.body);
   res.status(201).json(await createTest(body));
+});
+
+practiceTestRouter.post('/import', async (req, res) => {
+  const { dryRun } = parseInput(importTestQuery, req.query);
+  const body = parseInput(importTestBody, req.body);
+  const { result } = await importTest(body, dryRun);
+  res.status(dryRun ? 200 : 201).json(result);
 });
 
 practiceTestRouter.get('/', async (req, res) => {

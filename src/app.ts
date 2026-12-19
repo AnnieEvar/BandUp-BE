@@ -7,7 +7,7 @@ import { authenticateAccessToken } from './modules/auth/entry-points/api/authent
 import { requireRole } from './modules/auth/entry-points/api/authorization.middleware.js';
 import { requireTrustedOrigin } from './modules/auth/entry-points/api/csrf.middleware.js';
 import { errorHandler } from './middlewares/error-handler.middleware.js';
-import { userRouter } from './modules/user/entry-points/api/user.routes.js';
+import { adminUserRouter, userRouter } from './modules/user/entry-points/api/user.routes.js';
 import { authRouter } from './modules/auth/entry-points/api/auth.routes.js';
 import { practiceSectionRouter } from './modules/question-bank/entry-points/api/practice-section.routes.js';
 import { practiceTestRouter } from './modules/question-bank/entry-points/api/practice-test.routes.js';
@@ -56,6 +56,7 @@ app.use('/api/v1/admin/questions', questionRouter);
 app.use('/api/v1/admin/uploads', mediaRouter);
 app.use('/api/v1/admin/forum-sections', forumSectionRouter);
 app.use('/api/v1/admin/forum-questions', forumQuestionRouter);
+app.use('/api/v1/admin/users', adminUserRouter);
 app.use('/api/v1/practice', practiceCatalogRouter);
 app.use('/api/v1/practice/attempts', authenticateAccessToken, requireRole(['STUDENT']), practiceAttemptRouter);
 app.use('/api/v1/forum', forumRouter);

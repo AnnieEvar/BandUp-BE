@@ -21,12 +21,12 @@ export const coverImageUrl = z.string().nullable().meta({ description: 'Public U
 
 const deletedAt = timestamp.nullable().meta({ description: 'Soft-deletion time. null when not deleted.' });
 
-const publishCheck = z
+export const publishCheck = z
   .strictObject({
     ready: z.boolean(),
     issues: z.array(
       z.strictObject({
-        code: z.enum(['SECTION_HAS_NO_GROUPS', 'GROUP_HAS_NO_QUESTIONS', 'SECTION_COUNT_INVALID', 'QUESTION_COUNT_INVALID']),
+        code: z.enum(['SECTION_HAS_NO_GROUPS', 'GROUP_HAS_NO_QUESTIONS', 'SECTION_COUNT_INVALID', 'QUESTION_COUNT_INVALID', 'BLANK_MARKER_INVALID']),
         path: z.string().meta({ example: 'sections.1.groups.0' }),
         message: z.string(),
       }),
@@ -53,7 +53,7 @@ const groupDetail = z
     groupOrder: z.int().min(1),
     questionType,
     instruction: z.string(),
-    content: anyJson('Display-only JSON, or null.'),
+    content: anyJson('Display-only JSON, or null. {{n}} in a string marks the blank of question n of this group.'),
     imageUrl: z.string().nullable(),
     sharedOptions: anyJson('Options shared by the group, or null.'),
     questions: z.array(questionDetail),
@@ -65,6 +65,7 @@ const testSummaryFields = {
   title: z.string(),
   skill,
   topic: z.string().nullable(),
+  source: z.string().nullable().meta({ example: 'Cambridge 18' }),
   coverImageUrl,
   status: contentStatus,
   deletedAt,
@@ -111,6 +112,7 @@ export const practiceSectionDetail = z
     practiceTestId: z.uuid().nullable(),
     contentText: z.string().nullable(),
     audioUrl: z.string().nullable(),
+    transcript: z.string().nullable(),
     groups: z.array(groupDetail),
     totalUnits: z.int().min(0),
     editMode,
@@ -176,3 +178,10 @@ export const forumSectionDetail = z
   .meta({ id: 'ForumSectionDetail' });
 
 export const forumSectionPage = pageOf(forumSectionSummary, 'ForumSectionPage');
+
+export const importCheck = z
+  .strictObject({
+    valid: z.literal(true).meta({ description: 'Always true: an invalid body gets 400 or 422 instead.' }),
+    publishCheck: publishCheck.meta({ description: 'What publishing the imported test would still reject. Importing works anyway.' }),
+  })
+  .meta({ id: 'ImportCheck' });

@@ -4,16 +4,18 @@ import { readAccessTokenIfPresent } from '../../../auth/entry-points/api/authent
 import {
   editAnnotations,
   getAttempt,
+  listActiveAttempts,
   listAttempts,
   startAttempt,
   submitAttempt,
 } from '../../domain/attempt.service.js';
-import { getSection, getTest, listSections, listTests } from '../../domain/catalog.service.js';
+import { getSection, getTest, listSections, listSources, listTests } from '../../domain/catalog.service.js';
 import {
   annotationsBody,
   attemptIdParams,
   listAttemptsQuery,
   listSectionsQuery,
+  listSourcesQuery,
   listTestsQuery,
   sectionIdParams,
   startAttemptBody,
@@ -39,6 +41,11 @@ practiceCatalogRouter.get('/tests/:testId', async (req, res) => {
   res.json(await getTest(testId, res.locals.authUserId));
 });
 
+practiceCatalogRouter.get('/sources', async (req, res) => {
+  const { skill } = parseInput(listSourcesQuery, req.query);
+  res.json(await listSources(skill));
+});
+
 practiceCatalogRouter.get('/sections', async (req, res) => {
   const { page, pageSize, ...filter } = parseInput(listSectionsQuery, req.query);
   res.json(await listSections(filter, page, pageSize, res.locals.authUserId));
@@ -57,6 +64,10 @@ practiceAttemptRouter.post('/', async (req, res) => {
 practiceAttemptRouter.get('/', async (req, res) => {
   const { page, pageSize, ...filter } = parseInput(listAttemptsQuery, req.query);
   res.json(await listAttempts(res.locals.authUserId!, filter, page, pageSize));
+});
+
+practiceAttemptRouter.get('/active', async (_req, res) => {
+  res.json(await listActiveAttempts(res.locals.authUserId!));
 });
 
 practiceAttemptRouter.get('/:attemptId', async (req, res) => {
