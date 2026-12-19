@@ -13,6 +13,8 @@ import {
   groupBody,
   groupIdParams,
   groupOrderBody,
+  importTestBody,
+  importTestQuery,
   listSectionsQuery,
   listTestsQuery,
   placementBody,
@@ -23,7 +25,7 @@ import {
   statusBody,
   testIdParams,
 } from './request-schemas.js';
-import { practiceSectionDetail, practiceSectionPage, practiceTestDetail, practiceTestPage } from './response-schemas.js';
+import { importCheck, practiceSectionDetail, practiceSectionPage, practiceTestDetail, practiceTestPage } from './response-schemas.js';
 
 const locked = 'Conflict: RESOURCE_DELETED, CONTENT_ACTIVE (published: set INACTIVE first), STRUCTURE_LOCKED (published before: structure cannot change).';
 const mediaErrors = {
@@ -95,6 +97,44 @@ export const questionBankPaths: ZodOpenApiPathsObject = {
       description: 'Ordered by createdAt DESC then id DESC. Soft-deleted tests are hidden unless includeDeleted=true.',
       path: { query: listTestsQuery },
       responses: { 200: ok(practiceTestPage) },
+    }),
+  },
+  '/api/v1/admin/practice-tests/import': {
+    post: admin({
+      id: 'importPracticeTest',
+      apiId: 'QB-38',
+      tag: 'Practice Tests',
+      summary: 'Import a whole test (test, sections, groups, questions) in one request',
+      description:
+        'For the Excel import: the FE reads the workbook and sends the test as JSON. Everything is saved in one transaction as a DRAFT, or nothing is. Never publishes. Upload audio and images with MD-01 first and put their urls in the body. With dryRun=true nothing is saved: 200 means the same body would import.',
+      path: { query: importTestQuery },
+      body: {
+        schema: importTestBody,
+        example: {
+          title: 'Cambridge 18 Listening Test 1',
+          skill: 'LISTENING',
+          source: 'Cambridge 18',
+          sections: [{
+            title: 'Part 1',
+            audioUrl: 'https://media.bandup.example/audio/0f4c7259-5178-44f0-ba62-ad04529532ab.mp3',
+            groups: [{
+              questionType: 'GAP_FILLING',
+              instruction: 'Write ONE WORD AND/OR A NUMBER for each answer.',
+              content: { text: 'Name of the hotel: {{1}}' },
+              questions: [{ content: 'Name of the hotel', questionData: {}, answerData: { accepted: ['Kingston'] } }],
+            }],
+          }],
+        },
+      },
+      responses: {
+        200: ok(importCheck, 'dryRun=true: the body is valid; nothing was saved.'),
+        201: ok(practiceTestDetail, 'Created as DRAFT. publishCheck shows what is still missing before QB-05.'),
+        422: fail(
+          'BUSINESS_RULE_VIOLATION (too many sections, missing passage or audio, transcript on READING; details list every problem) or MEDIA_INVALID.',
+          errorExample('BUSINESS_RULE_VIOLATION', 'The test cannot be imported', [{ path: 'sections.1.audioUrl', message: 'Required for LISTENING' }]),
+        ),
+        503: mediaErrors[503],
+      },
     }),
   },
   '/api/v1/admin/practice-tests/{testId}': {

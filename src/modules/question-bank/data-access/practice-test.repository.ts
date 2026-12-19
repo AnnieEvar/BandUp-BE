@@ -1,7 +1,17 @@
 import { prisma } from '../../../prisma.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import type { PracticeSkill, PracticeTestStatus } from '../../../generated/prisma/enums.js';
+import type { GroupInput } from '../domain/question-types.js';
 import { sectionOrderUpdates } from './practice-section.repository.js';
+import { groupData } from './question.repository.js';
+
+export type ImportSection = {
+  title: string;
+  contentText?: string | null;
+  audioUrl?: string | null;
+  transcript?: string | null;
+  groups: GroupInput[];
+};
 
 export type TestFilter = {
   skill?: PracticeSkill;
@@ -28,6 +38,7 @@ export async function findTests(filter: TestFilter, page: number, pageSize: numb
       title: true,
       skill: true,
       topic: true,
+      source: true,
       coverImageUrl: true,
       status: true,
       deletedAt: true,
@@ -49,6 +60,7 @@ export async function findTestById(id: string) {
       title: true,
       skill: true,
       topic: true,
+      source: true,
       coverImageUrl: true,
       status: true,
       deletedAt: true,
@@ -64,6 +76,7 @@ export async function findTestById(id: string) {
           groups: {
             select: {
               questionType: true,
+              content: true,
               questions: { select: { questionData: true, answerData: true } },
             },
           },
@@ -73,7 +86,7 @@ export async function findTestById(id: string) {
   });
 }
 
-export async function insertTest(data: { title: string; skill: PracticeSkill; topic: string | null }) {
+export async function insertTest(data: { title: string; skill: PracticeSkill; topic: string | null; source: string | null }) {
   return prisma.practiceTest.create({ data });
 }
 
@@ -97,4 +110,27 @@ export async function deleteTestForever(id: string) {
     prisma.practiceSection.updateMany({ where: { practiceTestId: id }, data: { practiceTestId: null, sectionOrder: null } }),
     prisma.practiceTest.delete({ where: { id } }),
   ]);
+}
+
+// One nested create = one statement in one transaction: the whole test is saved or nothing is.
+export async function insertTestWithSections(
+  data: { title: string; skill: PracticeSkill; topic: string | null; source: string | null },
+  sections: ImportSection[],
+) {
+  return prisma.practiceTest.create({
+    data: {
+      ...data,
+      sections: {
+        create: sections.map((section, index) => ({
+          sectionOrder: index + 1,
+          skill: data.skill,
+          title: section.title,
+          contentText: section.contentText ?? null,
+          audioUrl: section.audioUrl ?? null,
+          transcript: section.transcript ?? null,
+          groups: { create: section.groups.map((group, groupIndex) => groupData(group, groupIndex + 1)) },
+        })),
+      },
+    },
+  });
 }

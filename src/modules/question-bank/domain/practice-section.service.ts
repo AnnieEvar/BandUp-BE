@@ -18,6 +18,7 @@ import {
   checkCanEdit,
   checkNotDeleted,
   checkSameIds,
+  checkSkillContent,
   checkStatusChange,
   countQuestions,
   findSectionProblems,
@@ -32,20 +33,8 @@ type SectionInfo = {
   skill?: PracticeSkill;
   contentText?: string | null;
   audioUrl?: string | null;
+  transcript?: string | null;
 };
-
-function checkSkillContent(skill: PracticeSkill, contentText: string | null | undefined, audioUrl: string | null | undefined) {
-  if (skill === 'READING' && !contentText) {
-    throw new AppError(422, 'BUSINESS_RULE_VIOLATION', 'A READING section needs a passage', [
-      { path: 'contentText', message: 'Required for READING' },
-    ]);
-  }
-  if (skill === 'LISTENING' && !audioUrl) {
-    throw new AppError(422, 'BUSINESS_RULE_VIOLATION', 'A LISTENING section needs audio', [
-      { path: 'audioUrl', message: 'Required for LISTENING' },
-    ]);
-  }
-}
 
 export async function listSections(filter: SectionFilter, page: number, pageSize: number) {
   const { items, total } = await findSections(filter, page, pageSize);
@@ -71,7 +60,7 @@ export async function getSection(id: string) {
 }
 
 export async function createSection(input: SectionInfo & { title: string; skill: PracticeSkill; groups?: GroupInput[] }) {
-  checkSkillContent(input.skill, input.contentText, input.audioUrl);
+  checkSkillContent(input.skill, input.contentText, input.audioUrl, input.transcript);
   await checkMediaUrl(input.audioUrl, 'AUDIO', 'audioUrl');
   const groups = input.groups ?? [];
   for (let index = 0; index < groups.length; index++) {
@@ -79,7 +68,13 @@ export async function createSection(input: SectionInfo & { title: string; skill:
   }
 
   const section = await insertSection(
-    { title: input.title, skill: input.skill, contentText: input.contentText ?? null, audioUrl: input.audioUrl ?? null },
+    {
+      title: input.title,
+      skill: input.skill,
+      contentText: input.contentText ?? null,
+      audioUrl: input.audioUrl ?? null,
+      transcript: input.transcript ?? null,
+    },
     input.groups ?? [],
   );
   return getSection(section.id);
@@ -99,7 +94,7 @@ export async function editSection(id: string, changes: SectionInfo) {
   }
 
   const after = { ...section, ...changes };
-  checkSkillContent(after.skill, after.contentText, after.audioUrl);
+  checkSkillContent(after.skill, after.contentText, after.audioUrl, after.transcript);
   await checkMediaUrl(changes.audioUrl, 'AUDIO', 'audioUrl', section.audioUrl);
 
   await updateSection(id, changes);

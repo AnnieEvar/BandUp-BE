@@ -6,7 +6,21 @@ type Skill = 'READING' | 'LISTENING';
 export type EditMode = 'FULL' | 'CONTENT_ONLY' | 'NONE';
 
 type QuestionForCount = { questionData: unknown; answerData: unknown };
-type GroupForCount = { questionType: string; questions: QuestionForCount[] };
+type GroupForCount = { questionType: string; content?: unknown; questions: QuestionForCount[] };
+
+// {{n}} in the group content marks where question n of the group (1-based, questionOrder) is answered.
+const blankMarker = /\{\{\s*(\d+)\s*\}\}/g;
+
+function collectStrings(value: unknown, found: string[]) {
+  if (typeof value === 'string') found.push(value);
+  else if (Array.isArray(value)) value.forEach((item) => collectStrings(item, found));
+  else if (value && typeof value === 'object') Object.values(value).forEach((item) => collectStrings(item, found));
+  return found;
+}
+
+export function findBlankMarkers(content: unknown) {
+  return collectStrings(content, []).flatMap((text) => [...text.matchAll(blankMarker)].map((match) => Number(match[1])));
+}
 
 export const sectionsPerTest: Record<Skill, number> = { READING: 3, LISTENING: 4 };
 export const questionsPerTest = 40;
@@ -81,6 +95,16 @@ export function findSectionProblems(groups: GroupForCount[], path = '') {
     if (group.questions.length === 0) {
       problems.push({ code: 'GROUP_HAS_NO_QUESTIONS', path: `${path}groups.${index}`, message: `Group ${index + 1} has no questions` });
     }
+
+    const markers = findBlankMarkers(group.content);
+    const wrong = markers.filter((n, position) => n < 1 || n > group.questions.length || markers.indexOf(n) !== position);
+    if (wrong.length > 0) {
+      problems.push({
+        code: 'BLANK_MARKER_INVALID',
+        path: `${path}groups.${index}.content`,
+        message: `Group ${index + 1}: {{${wrong[0]}}} does not match a question of the group, or appears twice`,
+      });
+    }
   });
 
   return problems;
@@ -115,4 +139,28 @@ export function findTestProblems(skill: Skill, sections: { groups: GroupForCount
 
 export function toPublishCheck(problems: { code: string; path: string; message: string }[]) {
   return { ready: problems.length === 0, issues: problems };
+}
+
+export function checkSkillContent(
+  skill: Skill,
+  contentText: string | null | undefined,
+  audioUrl: string | null | undefined,
+  transcript: string | null | undefined,
+  path = '',
+) {
+  if (skill === 'READING' && !contentText) {
+    throw new AppError(422, 'BUSINESS_RULE_VIOLATION', 'A READING section needs a passage', [
+      { path: `${path}contentText`, message: 'Required for READING' },
+    ]);
+  }
+  if (skill === 'LISTENING' && !audioUrl) {
+    throw new AppError(422, 'BUSINESS_RULE_VIOLATION', 'A LISTENING section needs audio', [
+      { path: `${path}audioUrl`, message: 'Required for LISTENING' },
+    ]);
+  }
+  if (skill === 'READING' && transcript) {
+    throw new AppError(422, 'BUSINESS_RULE_VIOLATION', 'Only a LISTENING section has a transcript', [
+      { path: `${path}transcript`, message: 'Not allowed for READING' },
+    ]);
+  }
 }

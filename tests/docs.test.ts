@@ -8,7 +8,7 @@ import { errorHandler } from '../src/middlewares/error-handler.middleware.js';
 
 test('the generated document lists every API', () => {
   const operations = Object.values(openapiDocument.paths ?? {}).flatMap((path) => Object.keys(path ?? {}));
-  assert.equal(operations.length, 77);
+  assert.equal(operations.length, 78);
 });
 
 test('a response that does not match its docs becomes a 500', async () => {

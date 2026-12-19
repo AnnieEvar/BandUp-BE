@@ -68,6 +68,7 @@ export async function findSectionById(id: string) {
       sectionOrder: true,
       contentText: true,
       audioUrl: true,
+      transcript: true,
       deletedAt: true,
       createdAt: true,
       updatedAt: true,
@@ -100,7 +101,7 @@ export async function findSectionById(id: string) {
 }
 
 export async function insertSection(
-  data: { title: string; skill: PracticeSkill; contentText: string | null; audioUrl: string | null },
+  data: { title: string; skill: PracticeSkill; contentText: string | null; audioUrl: string | null; transcript: string | null },
   groups: GroupInput[],
 ) {
   return prisma.practiceSection.create({
