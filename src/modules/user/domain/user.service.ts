@@ -1,5 +1,15 @@
-import type { UserProfileDto } from './dto/user-profile.dto.js';
-import { findProfileById, updateDisplayName } from '../data-access/user.repository.js';
+import { AppError } from '../../../shared/errors/app-error.js';
+import { revokeUserSessions } from '../../auth/data-access/session.repository.js';
+import { checkAvatarUrl } from '../../media/domain/media.service.js';
+import type { UserProfileDto, UserStatus } from './dto/user-profile.dto.js';
+import {
+  findProfileById,
+  findUserForAdmin,
+  findUsers,
+  updateProfile,
+  updateUserStatus,
+  type UserFilter,
+} from '../data-access/user.repository.js';
 
 export async function getMyProfile(
   userId: string,
@@ -28,11 +38,30 @@ export async function getMyProfile(
 
 export async function changeMyProfile(
   userId: string,
-  changes: { displayName: string },
+  changes: { displayName?: string; avatarUrl?: string | null },
 ): Promise<UserProfileDto | null> {
   const user = await getMyProfile(userId);
   if (!user) return null;
 
-  await updateDisplayName(userId, changes.displayName);
+  if (changes.avatarUrl !== undefined) await checkAvatarUrl(userId, changes.avatarUrl, user.avatarUrl);
+
+  await updateProfile(userId, changes);
   return getMyProfile(userId);
+}
+
+export async function listUsers(filter: UserFilter, page: number, pageSize: number) {
+  const { items, total } = await findUsers(filter, page, pageSize);
+  return { items, page, pageSize, total };
+}
+
+// Admin accounts cannot be deactivated here: this also stops an admin from locking themself out.
+export async function changeUserStatus(id: string, status: UserStatus) {
+  const user = await findUserForAdmin(id);
+  if (!user) throw new AppError(404, 'NOT_FOUND', 'User not found');
+  if (user.role === 'ADMIN') throw new AppError(409, 'ADMIN_PROTECTED', 'Admin accounts cannot be deactivated');
+  if (user.status === status) return user;
+
+  const updated = await updateUserStatus(id, status);
+  if (status === 'DEACTIVATED') await revokeUserSessions(id);
+  return updated;
 }

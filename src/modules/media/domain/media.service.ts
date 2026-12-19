@@ -27,8 +27,12 @@ function getStorage() {
   return storage.publicStorage;
 }
 
-export async function createUpload(kind: MediaKind, contentType: string, size: number) {
-  const rule = rules[kind];
+type FileRule = { maxSize: number; extensions: Record<string, string> };
+
+// Avatars sit in the public bucket under the owner's id, so nobody can use someone else's file.
+const avatar: FileRule = { maxSize: 2 * MB, extensions: rules.IMAGE.extensions };
+
+async function presignPublicUpload(folder: string, rule: FileRule, contentType: string, size: number) {
   const extension = rule.extensions[contentType];
 
   if (!extension) {
@@ -44,7 +48,7 @@ export async function createUpload(kind: MediaKind, contentType: string, size: n
   }
 
   const files = getStorage();
-  const key = `${rule.folder}/${randomUUID()}.${extension}`;
+  const key = `${folder}/${randomUUID()}.${extension}`;
 
   return {
     uploadUrl: await files.createUploadUrl(key, contentType, uploadUrlSeconds),
@@ -55,15 +59,12 @@ export async function createUpload(kind: MediaKind, contentType: string, size: n
   };
 }
 
-export async function checkMediaUrl(url: string | null | undefined, kind: MediaKind, path: string, currentUrl?: string | null) {
-  if (!url || url === currentUrl) return;
-
+async function checkPublicFile(url: string, folder: string, rule: FileRule, path: string) {
   const files = getStorage();
-  const rule = rules[kind];
   const baseUrl = files.publicUrl('');
   const key = url.startsWith(baseUrl) ? url.slice(baseUrl.length) : '';
   const extensions = Object.values(rule.extensions).join('|');
-  const keyPattern = new RegExp(`^${rule.folder}/[0-9a-f-]{36}\\.(${extensions})$`);
+  const keyPattern = new RegExp(`^${folder}/[0-9a-f-]{36}\\.(${extensions})$`);
 
   if (!keyPattern.test(key)) {
     throw new AppError(400, 'VALIDATION_FAILED', 'Request is invalid', [
@@ -86,6 +87,24 @@ export async function checkMediaUrl(url: string | null | undefined, kind: MediaK
   if (problem) {
     throw new AppError(422, 'MEDIA_INVALID', 'The file cannot be used', [{ path, message: problem }]);
   }
+}
+
+export async function createUpload(kind: MediaKind, contentType: string, size: number) {
+  return presignPublicUpload(rules[kind].folder, rules[kind], contentType, size);
+}
+
+export async function checkMediaUrl(url: string | null | undefined, kind: MediaKind, path: string, currentUrl?: string | null) {
+  if (!url || url === currentUrl) return;
+  await checkPublicFile(url, rules[kind].folder, rules[kind], path);
+}
+
+export async function createAvatarUpload(userId: string, contentType: string, size: number) {
+  return presignPublicUpload(`avatars/${userId}`, avatar, contentType, size);
+}
+
+export async function checkAvatarUrl(userId: string, url: string | null, currentUrl: string | null) {
+  if (!url || url === currentUrl) return;
+  await checkPublicFile(url, `avatars/${userId}`, avatar, 'avatarUrl');
 }
 
 const speaking = {
