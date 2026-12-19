@@ -2,10 +2,13 @@ import { Router } from 'express';
 import { AppError } from '../../../../shared/errors/app-error.js';
 import { parseInput } from '../../../../shared/validation/parse.js';
 import {
+  changePassword,
   loginUser,
-  refreshAccessToken,
+  logoutSession,
+  refreshSession,
   registerUser,
 } from '../../domain/auth.service.js';
+import { authenticateAccessToken } from './authentication.middleware.js';
 import {
   clearAuthCookies,
   getRefreshTokenCookie,
@@ -13,7 +16,7 @@ import {
   setRefreshTokenCookie,
 } from './cookie.helper.js';
 import { authRateLimiter } from './rate-limit.middleware.js';
-import { loginBody, registerBody } from './request-schemas.js';
+import { changePasswordBody, loginBody, registerBody } from './request-schemas.js';
 
 export const authRouter = Router();
 
@@ -34,10 +37,9 @@ authRouter.post('/login', authRateLimiter, async (req, res) => {
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
   }
 
-  const { accessToken, refreshToken, ...user } = loginResult;
-  setAccessTokenCookie(res, accessToken);
-  setRefreshTokenCookie(res, refreshToken);
-  res.set('Cache-Control', 'no-store').json(user);
+  setAccessTokenCookie(res, loginResult.accessToken);
+  setRefreshTokenCookie(res, loginResult.refresh.token, loginResult.refresh.expiresAt);
+  res.set('Cache-Control', 'no-store').json(loginResult.user);
 });
 
 authRouter.post('/refresh', authRateLimiter, async (req, res) => {
@@ -46,16 +48,25 @@ authRouter.post('/refresh', authRateLimiter, async (req, res) => {
     throw new AppError(401, 'UNAUTHENTICATED', 'Refresh token is missing');
   }
 
-  const accessToken = await refreshAccessToken(refreshToken);
-  if (!accessToken) {
+  const result = await refreshSession(refreshToken);
+  if (!result) {
+    clearAuthCookies(res);
     throw new AppError(401, 'UNAUTHENTICATED', 'Refresh token is invalid or has expired');
   }
 
-  setAccessTokenCookie(res, accessToken);
+  setAccessTokenCookie(res, result.accessToken);
+  if (result.refresh) setRefreshTokenCookie(res, result.refresh.token, result.refresh.expiresAt);
   res.set('Cache-Control', 'no-store').json({ message: 'Access token refreshed' });
 });
 
-authRouter.post('/logout', (_req, res) => {
+authRouter.post('/logout', async (req, res) => {
+  await logoutSession(getRefreshTokenCookie(req));
   clearAuthCookies(res);
   res.status(200).json({ message: 'Logged out successfully' });
+});
+
+authRouter.put('/password', authRateLimiter, authenticateAccessToken, async (req, res) => {
+  const { currentPassword, newPassword } = parseInput(changePasswordBody, req.body ?? {});
+  await changePassword(res.locals.authUserId!, currentPassword, newPassword, getRefreshTokenCookie(req));
+  res.status(204).end();
 });

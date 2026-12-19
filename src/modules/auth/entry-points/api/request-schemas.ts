@@ -20,3 +20,10 @@ export const loginBody = z
     password: password.min(1),
   })
   .meta({ id: 'LoginRequest' });
+
+export const changePasswordBody = z
+  .strictObject({
+    currentPassword: password.min(1),
+    newPassword: password.min(8).meta({ description: 'Same rules as registration: 8–128 characters.' }),
+  })
+  .meta({ id: 'ChangePasswordRequest' });

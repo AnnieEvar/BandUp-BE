@@ -43,3 +43,12 @@ export async function createUser(email: string, passwordHash: string) {
   }
 }
 
+
+export async function findPasswordHash(userId: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
+  return user?.passwordHash ?? null;
+}
+
+export async function updatePasswordHash(userId: string, passwordHash: string) {
+  await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+}

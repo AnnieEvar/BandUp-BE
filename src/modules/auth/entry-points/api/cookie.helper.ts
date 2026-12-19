@@ -1,9 +1,6 @@
 import type { CookieOptions, Request, Response } from 'express';
 import { env } from '../../../../config/env.js';
-import {
-  accessTokenTtlSeconds,
-  refreshTokenTtlSeconds,
-} from '../../domain/token.service.js';
+import { accessTokenTtlSeconds } from '../../domain/token.service.js';
 
 export const accessCookieName = 'bandup_access';
 export const refreshCookieName = 'bandup_refresh';
@@ -49,10 +46,11 @@ export function setAccessTokenCookie(res: Response, token: string): void {
   });
 }
 
-export function setRefreshTokenCookie(res: Response, token: string): void {
+// The cookie lives as long as the session: rotating the token does not extend it.
+export function setRefreshTokenCookie(res: Response, token: string, expiresAt: Date): void {
   res.cookie(refreshCookieName, token, {
     ...refreshCookieOptions,
-    maxAge: refreshTokenTtlSeconds * 1000,
+    maxAge: Math.max(0, expiresAt.getTime() - Date.now()),
   });
 }
 

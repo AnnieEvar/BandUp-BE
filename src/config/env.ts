@@ -10,7 +10,7 @@ function requireValue(name: string): string {
   return value;
 }
 
-function requireSecret(name: 'JWT_ACCESS_SECRET' | 'JWT_REFRESH_SECRET'): string {
+function requireSecret(name: 'JWT_ACCESS_SECRET'): string {
   const secret = requireValue(name);
 
   if (secret.length < 32) {
@@ -129,7 +129,6 @@ export const env = Object.freeze({
   port,
   databaseUrl: requireValue('DATABASE_URL'),
   jwtAccessSecret: requireSecret('JWT_ACCESS_SECRET'),
-  jwtRefreshSecret: requireSecret('JWT_REFRESH_SECRET'),
   jwtIssuer: process.env.JWT_ISSUER?.trim() || 'bandup-api',
   jwtAudience: process.env.JWT_AUDIENCE?.trim() || 'bandup-web',
   trustedOrigins: readTrustedOrigins(nodeEnv, port),

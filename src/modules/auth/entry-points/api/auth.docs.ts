@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
-import { errorExample, errors, fail, message, ok } from '../../../../docs/common.js';
-import { loginBody, registerBody } from './request-schemas.js';
+import { accessCookie, errorExample, errors, fail, message, ok } from '../../../../docs/common.js';
+import { changePasswordBody, loginBody, registerBody } from './request-schemas.js';
 import { authUser } from './response-schemas.js';
 
 const userExample = { id: 'b2fbc8dc-014f-4a4e-87f6-4f582b883712', email: 'student@example.com', role: 'STUDENT', status: 'ACTIVE' };
@@ -33,7 +33,7 @@ export const authPaths: ZodOpenApiPathsObject = {
       operationId: 'loginUser',
       summary: 'Log in and set authentication cookies',
       description:
-        'Checks email, password and account availability. Sets bandup_access for 15 minutes (Path=/api) and bandup_refresh for 3 days (Path=/api/v1/auth). Both cookies are HttpOnly; Secure is enabled in production. The JSON response contains user information only.',
+        'Checks email and password, then starts a session. Sets bandup_access for 15 minutes (Path=/api) and bandup_refresh for 3 days (Path=/api/v1/auth). Both cookies are HttpOnly; Secure is enabled in production. The JSON response contains user information only. A deactivated account with the right password gets 403 ACCOUNT_DEACTIVATED.',
       requestBody: { required: true, content: { 'application/json': { schema: loginBody, example: credentialsExample } } },
       responses: {
         200: {
@@ -47,8 +47,11 @@ export const authPaths: ZodOpenApiPathsObject = {
           }),
         },
         400: errors.validation,
-        401: fail('Invalid credentials or account unavailable (INVALID_CREDENTIALS).', errorExample('INVALID_CREDENTIALS', 'Invalid email or password')),
-        403: errors.origin,
+        401: fail('Wrong email or password, or the account was deleted (INVALID_CREDENTIALS).', errorExample('INVALID_CREDENTIALS', 'Invalid email or password')),
+        403: fail(
+          'The password is right but an admin deactivated the account (ACCOUNT_DEACTIVATED), or the Origin is not trusted (ORIGIN_NOT_ALLOWED).',
+          errorExample('ACCOUNT_DEACTIVATED', 'This account has been deactivated'),
+        ),
         429: errors.rateLimited,
         500: errors.internal,
       },
@@ -60,18 +63,21 @@ export const authPaths: ZodOpenApiPathsObject = {
       operationId: 'refreshAccessToken',
       summary: 'Issue a new access cookie',
       description:
-        'Reads bandup_refresh, verifies it and checks the account in the database, then sets a new access cookie. The refresh token is not rotated and its 3-day expiry is not extended.',
+        'Reads bandup_refresh, checks its session and the account, then sets a new access cookie and a new bandup_refresh (rotation). The session still ends 3 days after login. Sending a refresh token that was already replaced logs that session out, unless it arrives within 30 seconds of the rotation (two tabs refreshing together); then only a new access cookie is set. On 401 both cookies are cleared.',
       security: [{ RefreshCookie: [] }],
       responses: {
         200: {
           ...ok(message, 'New access cookie issued.', { message: 'Access token refreshed' }),
           headers: z.object({
-            'Set-Cookie': z.string().meta({ example: 'bandup_access=<new-access-token>; Max-Age=900; Path=/api; HttpOnly; SameSite=Lax' }),
+            'Set-Cookie': z.string().meta({
+              description: 'bandup_access, and usually a new bandup_refresh with the remaining session lifetime as Max-Age.',
+              example: 'bandup_access=<new-access-token>; Max-Age=900; Path=/api; HttpOnly; SameSite=Lax',
+            }),
             'Cache-Control': noStore,
           }),
         },
         401: fail(
-          'Refresh cookie missing, invalid or expired, or account unavailable (UNAUTHENTICATED).',
+          'Refresh cookie missing, unknown, expired, revoked or reused, or account unavailable (UNAUTHENTICATED).',
           errorExample('UNAUTHENTICATED', 'Refresh token is invalid or has expired'),
         ),
         403: errors.origin,
@@ -86,10 +92,34 @@ export const authPaths: ZodOpenApiPathsObject = {
       operationId: 'logoutUser',
       summary: 'Clear both authentication cookies',
       description:
-        'Works even without a valid token. Tokens are stateless: a copied token is not revoked server-side and stays usable until it expires.',
+        'Ends the session of bandup_refresh on the server and clears both cookies. Works even without a valid token. An access token already issued stays valid until it expires (at most 15 minutes).',
       responses: {
         200: ok(message, 'Cookies cleared.', { message: 'Logged out successfully' }),
         403: errors.origin,
+        500: errors.internal,
+      },
+    },
+  },
+  '/api/v1/auth/password': {
+    put: {
+      tags: ['Auth'],
+      operationId: 'changePassword',
+      summary: 'Change the password of the current account',
+      description:
+        'Needs the access cookie and the current password. Every other session of the account is logged out; the session of this browser (its bandup_refresh) is kept.',
+      security: accessCookie,
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: changePasswordBody, example: { currentPassword: 'old-password', newPassword: 'new-password' } } },
+      },
+      responses: {
+        204: { description: 'Password changed. No body.' },
+        400: errors.validation,
+        401: errors.unauthenticated,
+        403: errors.origin,
+        422: fail('The current password is not correct (WRONG_PASSWORD).', errorExample('WRONG_PASSWORD', 'The current password is not correct', [{ path: 'currentPassword', message: 'Not correct' }])),
+        429: errors.rateLimited,
+        500: errors.internal,
       },
     },
   },
