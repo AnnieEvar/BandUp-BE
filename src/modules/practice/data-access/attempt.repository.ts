@@ -3,7 +3,13 @@ import type { Prisma } from '../../../generated/prisma/client.js';
 import type { AnnotationType, PracticeSkill } from '../../../generated/prisma/enums.js';
 
 export type Target = { practiceTestId: string } | { sectionId: string };
-export type HistoryFilter = { skill?: PracticeSkill; mode?: 'TEST' | 'SECTION' };
+export type HistoryFilter = {
+  skill?: PracticeSkill;
+  mode?: 'TEST' | 'SECTION';
+  q?: string;
+  practiceTestId?: string;
+  sectionId?: string;
+};
 
 export type AnnotationInput = {
   sectionId: string;
@@ -28,6 +34,14 @@ const annotationSelect = {
   content: true,
   anchor: true,
   createdAt: true,
+} as const;
+
+// The test or section an attempt is for, as shown in lists.
+const targetSelect = {
+  practiceTest: { select: { id: true, title: true, skill: true } },
+  section: {
+    select: { id: true, title: true, skill: true, sectionOrder: true, practiceTest: { select: { title: true } } },
+  },
 } as const;
 
 function annotationRows(attemptId: string, annotations: AnnotationInput[]) {
@@ -141,12 +155,21 @@ export async function replaceAnnotations(attemptId: string, annotations: Annotat
 }
 
 export async function findHistory(userId: string, filter: HistoryFilter, page: number, pageSize: number) {
-  const where: Prisma.PracticeAttemptWhereInput = { userId, status: 'SUBMITTED' };
-  if (filter.mode === 'TEST') where.practiceTestId = { not: null };
-  if (filter.mode === 'SECTION') where.sectionId = { not: null };
+  const conditions: Prisma.PracticeAttemptWhereInput[] = [{ userId, status: 'SUBMITTED' }];
+  if (filter.mode === 'TEST') conditions.push({ practiceTestId: { not: null } });
+  if (filter.mode === 'SECTION') conditions.push({ sectionId: { not: null } });
+  if (filter.practiceTestId) conditions.push({ practiceTestId: filter.practiceTestId });
+  if (filter.sectionId) conditions.push({ sectionId: filter.sectionId });
   if (filter.skill) {
-    where.OR = [{ practiceTest: { skill: filter.skill } }, { section: { skill: filter.skill } }];
+    conditions.push({ OR: [{ practiceTest: { skill: filter.skill } }, { section: { skill: filter.skill } }] });
   }
+  if (filter.q) {
+    const title = { contains: filter.q, mode: 'insensitive' } as const;
+    conditions.push({
+      OR: [{ practiceTest: { title } }, { section: { title } }, { section: { practiceTest: { title } } }],
+    });
+  }
+  const where: Prisma.PracticeAttemptWhereInput = { AND: conditions };
 
   const items = await prisma.practiceAttempt.findMany({
     where,
@@ -160,13 +183,18 @@ export async function findHistory(userId: string, filter: HistoryFilter, page: n
       score: true,
       maxScore: true,
       band: true,
-      practiceTest: { select: { id: true, title: true, skill: true } },
-      section: {
-        select: { id: true, title: true, skill: true, sectionOrder: true, practiceTest: { select: { title: true } } },
-      },
+      ...targetSelect,
     },
   });
   const total = await prisma.practiceAttempt.count({ where });
 
   return { items, total };
+}
+
+export async function findActiveAttempts(userId: string) {
+  return prisma.practiceAttempt.findMany({
+    where: { userId, status: 'IN_PROGRESS' },
+    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, practiceTestId: true, startedAt: true, timeLimitMinutes: true, ...targetSelect },
+  });
 }

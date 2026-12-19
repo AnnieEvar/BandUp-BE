@@ -3,6 +3,7 @@ import { AppError, type ErrorDetail } from '../../../shared/errors/app-error.js'
 import { countQuestion } from '../../question-bank/domain/practice-rules.js';
 import {
   createAttempt,
+  findActiveAttempts,
   findAttemptById,
   findHistory,
   replaceAnnotations,
@@ -32,6 +33,7 @@ type ContentSection = {
   sectionOrder: number | null;
   contentText: string | null;
   audioUrl: string | null;
+  transcript: string | null;
   groups: ContentGroup[];
 };
 type Target = { skill: PracticeSkill; visible: boolean; sections: ContentSection[] };
@@ -65,6 +67,7 @@ async function loadTarget(attempt: AttemptTarget): Promise<Target | null> {
 }
 
 // Question numbers run continuously across parts; a question worth 2 takes two numbers (14–15).
+// The transcript gives the answers away, so it is only part of the review.
 function toContent(sections: ContentSection[], review?: Map<string, SavedAnswer>) {
   let number = 1;
 
@@ -76,6 +79,7 @@ function toContent(sections: ContentSection[], review?: Map<string, SavedAnswer>
       title: section.title,
       contentText: section.contentText,
       audioUrl: section.audioUrl,
+      ...(review ? { transcript: section.transcript } : {}),
       groups: section.groups.map((group) => ({
         id: group.id,
         questionType: group.questionType,
@@ -103,21 +107,25 @@ function toContent(sections: ContentSection[], review?: Map<string, SavedAnswer>
   };
 }
 
-function inProgressView(
-  attempt: { id: string; practiceTestId: string | null; startedAt: Date; timeLimitMinutes: number | null },
-  sections: ContentSection[],
-) {
-  const deadlineAt = attempt.timeLimitMinutes
+function deadlineOf(attempt: { startedAt: Date; timeLimitMinutes: number | null }) {
+  return attempt.timeLimitMinutes
     ? new Date(attempt.startedAt.getTime() + attempt.timeLimitMinutes * 60_000)
     : null;
+}
 
+function inProgressView(
+  attempt: { id: string; practiceTestId: string | null; sectionId: string | null; startedAt: Date; timeLimitMinutes: number | null },
+  sections: ContentSection[],
+) {
   return {
     id: attempt.id,
     status: 'IN_PROGRESS' as const,
     mode: attempt.practiceTestId ? 'TEST' : 'SECTION',
+    practiceTestId: attempt.practiceTestId,
+    sectionId: attempt.sectionId,
     startedAt: attempt.startedAt,
     timeLimitMinutes: attempt.timeLimitMinutes,
-    deadlineAt,
+    deadlineAt: deadlineOf(attempt),
     content: toContent(sections),
   };
 }
@@ -175,6 +183,8 @@ export async function getAttempt(userId: string, attemptId: string) {
     id: attempt.id,
     status: attempt.status,
     mode: attempt.practiceTestId ? 'TEST' : 'SECTION',
+    practiceTestId: attempt.practiceTestId,
+    sectionId: attempt.sectionId,
     startedAt: attempt.startedAt,
     submittedAt: attempt.submittedAt,
     durationSeconds: secondsBetween(attempt.startedAt, attempt.submittedAt!),
@@ -257,45 +267,55 @@ export async function editAnnotations(userId: string, attemptId: string, annotat
   return { annotations: await replaceAnnotations(attempt.id, annotations) };
 }
 
+type TargetRow = {
+  practiceTest: { id: string; title: string; skill: PracticeSkill } | null;
+  section: { id: string; title: string; skill: PracticeSkill; sectionOrder: number | null; practiceTest: { title: string } | null } | null;
+};
+
+function describeTarget(row: TargetRow) {
+  if (row.practiceTest) {
+    const test = row.practiceTest;
+    return { mode: 'TEST', skill: test.skill, target: { id: test.id, title: test.title, part: null, practiceTestTitle: null } };
+  }
+
+  const section = row.section!;
+  return {
+    mode: 'SECTION',
+    skill: section.skill,
+    target: { id: section.id, title: section.title, part: section.sectionOrder, practiceTestTitle: section.practiceTest?.title ?? null },
+  };
+}
+
 export async function listAttempts(userId: string, filter: HistoryFilter, page: number, pageSize: number) {
   const { items, total } = await findHistory(userId, filter, page, pageSize);
 
   return {
-    items: items.map((item) => {
-      const result = {
-        id: item.id,
-        score: item.score,
-        maxScore: item.maxScore,
-        band: toNumber(item.band),
-        durationSeconds: secondsBetween(item.startedAt, item.submittedAt!),
-        submittedAt: item.submittedAt,
-      };
-
-      if (item.practiceTest) {
-        const test = item.practiceTest;
-        return {
-          ...result,
-          mode: 'TEST',
-          skill: test.skill,
-          target: { id: test.id, title: test.title, part: null, practiceTestTitle: null },
-        };
-      }
-
-      const section = item.section!;
-      return {
-        ...result,
-        mode: 'SECTION',
-        skill: section.skill,
-        target: {
-          id: section.id,
-          title: section.title,
-          part: section.sectionOrder,
-          practiceTestTitle: section.practiceTest?.title ?? null,
-        },
-      };
-    }),
+    items: items.map((item) => ({
+      id: item.id,
+      ...describeTarget(item),
+      score: item.score,
+      maxScore: item.maxScore,
+      band: toNumber(item.band),
+      durationSeconds: secondsBetween(item.startedAt, item.submittedAt!),
+      submittedAt: item.submittedAt,
+    })),
     page,
     pageSize,
     total,
+  };
+}
+
+// Every unfinished attempt of the student (at most one per test or section), newest first.
+export async function listActiveAttempts(userId: string) {
+  const rows = await findActiveAttempts(userId);
+
+  return {
+    items: rows.map((row) => ({
+      id: row.id,
+      ...describeTarget(row),
+      startedAt: row.startedAt,
+      timeLimitMinutes: row.timeLimitMinutes,
+      deadlineAt: deadlineOf(row),
+    })),
   };
 }

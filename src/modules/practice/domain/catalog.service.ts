@@ -3,6 +3,7 @@ import { countQuestions, questionsPerTest } from '../../question-bank/domain/pra
 import {
   findActiveSectionById,
   findActiveSections,
+  findActiveSources,
   findActiveTestById,
   findActiveTests,
   findLastSectionAttempts,
@@ -105,6 +106,10 @@ export async function listSections(filter: SectionFilter, page: number, pageSize
     pageSize,
     total,
   };
+}
+
+export async function listSources(skill?: 'READING' | 'LISTENING') {
+  return { items: await findActiveSources(skill) };
 }
 
 export async function getSection(id: string, userId?: string) {
