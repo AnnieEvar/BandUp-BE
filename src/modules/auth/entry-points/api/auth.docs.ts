@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
 import { accessCookie, errorExample, errors, fail, message, ok } from '../../../../docs/common.js';
-import { changePasswordBody, loginBody, registerBody } from './request-schemas.js';
+import { changePasswordBody, loginBody, passwordResetBody, passwordResetConfirmBody, registerBody } from './request-schemas.js';
 import { authUser } from './response-schemas.js';
 
 const userExample = { id: 'b2fbc8dc-014f-4a4e-87f6-4f582b883712', email: 'student@example.com', role: 'STUDENT', status: 'ACTIVE' };
@@ -118,6 +118,46 @@ export const authPaths: ZodOpenApiPathsObject = {
         401: errors.unauthenticated,
         403: errors.origin,
         422: fail('The current password is not correct (WRONG_PASSWORD).', errorExample('WRONG_PASSWORD', 'The current password is not correct', [{ path: 'currentPassword', message: 'Not correct' }])),
+        429: errors.rateLimited,
+        500: errors.internal,
+      },
+    },
+  },
+  '/api/v1/auth/password-reset': {
+    post: {
+      tags: ['Auth'],
+      operationId: 'requestPasswordReset',
+      summary: 'Email a link to set a new password',
+      description:
+        'Always 202, whether or not the email has an account, so nobody can learn which emails are registered. For an ACTIVE account the BE emails a link to {APP_URL}/reset-password?token=…, valid for 30 minutes and once. At most one email per account every 5 minutes; a new link replaces the previous one. Deactivated or deleted accounts get no email.',
+      requestBody: { required: true, content: { 'application/json': { schema: passwordResetBody, example: { email: 'student@example.com' } } } },
+      responses: {
+        202: ok(message, 'Accepted. The same answer for every email.', { message: 'If an account uses this email, a reset link has been sent' }),
+        400: errors.validation,
+        403: errors.origin,
+        429: errors.rateLimited,
+        500: errors.internal,
+      },
+    },
+  },
+  '/api/v1/auth/password-reset/confirm': {
+    post: {
+      tags: ['Auth'],
+      operationId: 'confirmPasswordReset',
+      summary: 'Set a new password with the token from the email',
+      description:
+        'Sets the new password, uses up the token and logs the account out of every device. Log in again with the new password afterwards.',
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: passwordResetConfirmBody, example: { token: '<token from the link>', newPassword: 'new-password-123' } } },
+      },
+      responses: {
+        204: { description: 'Password changed. No body.' },
+        400: fail(
+          'Invalid body (VALIDATION_FAILED), or the token is unknown, expired or already used (RESET_TOKEN_INVALID).',
+          errorExample('RESET_TOKEN_INVALID', 'This reset link is invalid or has expired', [{ path: 'token', message: 'Invalid or expired' }]),
+        ),
+        403: errors.origin,
         429: errors.rateLimited,
         500: errors.internal,
       },

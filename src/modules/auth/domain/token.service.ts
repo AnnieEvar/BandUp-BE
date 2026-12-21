@@ -39,8 +39,7 @@ export async function verifyAccessToken(token: string): Promise<string | null> {
   }
 }
 
-// The refresh token is a random string, not a JWT: the sessions table decides whether it is still valid.
-export function createRefreshToken(): string {
+export function createRandomToken(): string {
   return randomBytes(32).toString('base64url');
 }
 

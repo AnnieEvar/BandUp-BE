@@ -90,6 +90,33 @@ test('Invalid TRUST_PROXY or COOKIE_SAME_SITE stops the server from starting', (
 // Admin question bank endpoints are covered by tests/question-bank.test.ts
 // against a real database (TEST_DATABASE_URL).
 
+test('Email settings are checked when the server starts', () => {
+  const noMail = { BREVO_API_KEY: '', MAIL_FROM_EMAIL: '', MAIL_FROM_NAME: '', APP_URL: '' };
+  const production = {
+    NODE_ENV: 'production', TRUSTED_ORIGINS: 'https://bandup.example',
+    R2_ACCOUNT_ID: 'x', R2_ACCESS_KEY_ID: 'x', R2_SECRET_ACCESS_KEY: 'x', R2_PUBLIC_BUCKET: 'x', R2_PUBLIC_URL: 'https://files.example',
+  };
+  const mail = { BREVO_API_KEY: 'xkeysib-test', MAIL_FROM_EMAIL: 'bandup@example.com', APP_URL: 'https://bandup.example' };
+  const loadEnv = (extra: Record<string, string>) => spawnSync(
+    process.execPath,
+    ['--import', 'tsx', '--input-type=module', '-e', "await import('./src/config/env.ts')"],
+    { env: { ...process.env, ...noMail, ...extra }, encoding: 'utf8' },
+  );
+
+  assert.equal(loadEnv({}).status, 0, 'development works without email settings');
+  assert.equal(loadEnv({ ...production, ...mail }).status, 0);
+
+  const missing = loadEnv(production);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /Missing BREVO_API_KEY, MAIL_FROM_EMAIL, APP_URL/);
+
+  const keyWithoutSender = loadEnv({ BREVO_API_KEY: 'xkeysib-test' });
+  assert.match(keyWithoutSender.stderr, /MAIL_FROM_EMAIL is required/);
+
+  const appUrlWithPath = loadEnv({ APP_URL: 'https://bandup.example/app/' });
+  assert.match(appUrlWithPath.stderr, /APP_URL must be an origin/);
+});
+
 test('Malformed JSON returns 400 INVALID_JSON', async () => {
   const response = await request(app)
     .post('/api/v1/auth/login')

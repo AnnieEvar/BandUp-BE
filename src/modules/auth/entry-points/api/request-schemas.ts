@@ -27,3 +27,16 @@ export const changePasswordBody = z
     newPassword: password.min(8).meta({ description: 'Same rules as registration: 8–128 characters.' }),
   })
   .meta({ id: 'ChangePasswordRequest' });
+
+export const passwordResetBody = z
+  .strictObject({
+    email: z.string().trim().max(255).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Must be a valid email').meta({ example: 'student@example.com' }),
+  })
+  .meta({ id: 'PasswordResetRequest' });
+
+export const passwordResetConfirmBody = z
+  .strictObject({
+    token: z.string().min(1).max(200).meta({ description: 'The token query parameter of the link in the email.' }),
+    newPassword: password.min(8).meta({ description: 'Same rules as registration: 8–128 characters.' }),
+  })
+  .meta({ id: 'PasswordResetConfirmRequest' });

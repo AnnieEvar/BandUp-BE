@@ -38,6 +38,15 @@ function readPort(): number {
   return port;
 }
 
+function isOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
 function readTrustedOrigins(nodeEnv: string, port: number): readonly string[] {
   const configuredOrigins = process.env.TRUSTED_ORIGINS?.trim();
 
@@ -54,20 +63,8 @@ function readTrustedOrigins(nodeEnv: string, port: number): readonly string[] {
 
   const origins = configuredOrigins.split(',').map((value) => {
     const origin = value.trim();
-
-    try {
-      const url = new URL(origin);
-      if (
-        (url.protocol !== 'http:' && url.protocol !== 'https:') ||
-        url.origin !== origin
-      ) {
-        throw new Error();
-      }
-
-      return origin;
-    } catch {
-      throw new Error(`Invalid trusted origin: ${origin}`);
-    }
+    if (!isOrigin(origin)) throw new Error(`Invalid trusted origin: ${origin}`);
+    return origin;
   });
 
   if (origins.length === 0 || origins.some((origin) => origin === '')) {
@@ -120,6 +117,31 @@ function readObjectStorage(nodeEnv: string) {
   };
 }
 
+function readMail(nodeEnv: string) {
+  const apiKey = process.env.BREVO_API_KEY?.trim();
+  const fromEmail = process.env.MAIL_FROM_EMAIL?.trim();
+  const appUrl = process.env.APP_URL?.trim();
+  const isProduction = nodeEnv === 'production';
+
+  if (isProduction) {
+    const missing = Object.entries({ BREVO_API_KEY: apiKey, MAIL_FROM_EMAIL: fromEmail, APP_URL: appUrl })
+      .filter(([, value]) => !value)
+      .map(([name]) => name);
+    if (missing.length > 0) throw new Error(`Missing ${missing.join(', ')}`);
+  }
+  if (apiKey && !fromEmail) throw new Error('MAIL_FROM_EMAIL is required when BREVO_API_KEY is set');
+
+  const origin = appUrl || 'http://localhost:5190';
+  if (!isOrigin(origin)) throw new Error('APP_URL must be an origin such as https://bandup.example (no path, no trailing slash)');
+
+  return {
+    brevoApiKey: apiKey || null,
+    fromEmail: fromEmail || 'no-reply@bandup.local',
+    fromName: process.env.MAIL_FROM_NAME?.trim() || 'BandUp',
+    appUrl: origin,
+  };
+}
+
 const nodeEnv = process.env.NODE_ENV ?? 'development';
 const port = readPort();
 
@@ -135,4 +157,5 @@ export const env = Object.freeze({
   trustProxy: readTrustProxy(),
   cookieSameSite: readCookieSameSite(),
   objectStorage: readObjectStorage(nodeEnv),
+  mail: readMail(nodeEnv),
 });

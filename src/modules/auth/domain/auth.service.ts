@@ -16,7 +16,7 @@ import {
 import { hashPassword, verifyPassword } from './password.service.js';
 import {
   createAccessToken,
-  createRefreshToken,
+  createRandomToken,
   hashToken,
   refreshTokenTtlSeconds,
 } from './token.service.js';
@@ -43,7 +43,7 @@ export async function registerUser(email: string, password: string) {
 }
 
 async function startSession(userId: string): Promise<RefreshCookie & { id: string }> {
-  const token = createRefreshToken();
+  const token = createRandomToken();
   const expiresAt = new Date(Date.now() + refreshTokenTtlSeconds * 1000);
   const session = await insertSession(userId, hashToken(token), expiresAt);
   return { id: session.id, token, expiresAt };
@@ -92,7 +92,7 @@ export async function refreshSession(token: string): Promise<{ accessToken: stri
     return null;
   }
 
-  const newToken = createRefreshToken();
+  const newToken = createRandomToken();
   if (!await rotateSession(session.id, oldHash, hashToken(newToken))) {
     // Another request rotated it a moment ago; the browser already has the new cookie.
     return { accessToken: await createAccessToken(session.userId), refresh: null };
