@@ -572,4 +572,105 @@ if (!testDatabaseUrl) {
       assert.equal(filtered.body.total, 1);
     });
   });
+
+  describe('PR-08 đúng/sai/bỏ trống và PR-12 phân tích', () => {
+    let learner = as('');
+    const sections = { part1: '', part2: '', standalone: '' };
+    let testId = '';
+
+    before(async () => {
+      await prisma.user.deleteMany({ where: { email: 'pr-analysis@example.test' } });
+      const user = await prisma.user.create({ data: { email: 'pr-analysis@example.test', passwordHash: 'x' } });
+      learner = as(`bandup_access=${await createAccessToken(user.id)}`);
+
+      const test = await prisma.practiceTest.create({ data: { skill: 'READING', title: 'Analysis Test', status: 'ACTIVE' } });
+      testId = test.id;
+      const section = (sectionOrder: number | null, groups: object[]) => prisma.practiceSection.create({
+        data: {
+          practiceTestId: sectionOrder ? test.id : null, sectionOrder, skill: 'READING', title: `Analysis ${sectionOrder ?? 'standalone'}`,
+          contentText: 'Text.', status: 'ACTIVE', groups: { create: groups as never },
+        },
+      });
+
+      sections.part1 = (await section(1, [
+        { groupOrder: 1, questionType: 'TRUE_FALSE_NOT_GIVEN', instruction: 'T/F/NG', questions: { create: [
+          { questionOrder: 1, content: 'S1', questionData: {}, answerData: { value: 'TRUE' } },
+          { questionOrder: 2, content: 'S2', questionData: {}, answerData: { value: 'TRUE' } },
+        ] } },
+        { groupOrder: 2, questionType: 'MULTIPLE_CHOICE_MULTIPLE', instruction: 'Choose TWO', questions: { create: [{
+          questionOrder: 1, content: 'Which two?', answerData: { keys: ['A', 'C'] },
+          questionData: { options: [{ key: 'A', text: 'a' }, { key: 'B', text: 'b' }, { key: 'C', text: 'c' }], selectCount: 2 },
+        }] } },
+      ])).id;
+      sections.part2 = (await section(2, [
+        { groupOrder: 1, questionType: 'GAP_FILLING', instruction: 'One word', questions: { create: [
+          { questionOrder: 1, content: 'G1', questionData: {}, answerData: { accepted: ['x'] } },
+          { questionOrder: 2, content: 'G2', questionData: {}, answerData: { accepted: ['x'] } },
+        ] } },
+      ])).id;
+      sections.standalone = (await section(null, [
+        { groupOrder: 1, questionType: 'YES_NO_NOT_GIVEN', instruction: 'Y/N/NG', questions: { create: [
+          { questionOrder: 1, content: 'Claim', questionData: {}, answerData: { value: 'NO' } },
+        ] } },
+      ])).id;
+    });
+
+    async function submit(target: object, answers: (ids: string[][][]) => object[]) {
+      const started = await learner.post('/attempts', target);
+      const ids = [await questionIdsOf(sections.part1), await questionIdsOf(sections.part2), await questionIdsOf(sections.standalone)];
+      const result = await learner.post(`/attempts/${started.body.id}/submit`, { answers: answers(ids), annotations: [] });
+      assert.equal(result.status, 200, JSON.stringify(result.body));
+      return started.body.id as string;
+    }
+
+    test('PR-08: mỗi lượt có đúng, sai, bỏ trống tính theo units', async () => {
+      const fullTest = await submit({ practiceTestId: testId }, ([[tfng, [mcm]], [gaps]]) => [
+        { questionId: tfng[0], answer: { value: 'TRUE' } },
+        { questionId: mcm, answer: { keys: ['A', 'B'] } },
+        { questionId: gaps[0], answer: { text: 'x' } },
+        { questionId: gaps[1], answer: { text: 'y' } },
+      ]);
+      await submit({ sectionId: sections.part2 }, ([, [gaps]]) => [{ questionId: gaps[1], answer: { text: 'x' } }]);
+      await submit({ sectionId: sections.standalone }, ([, , [[claim]]]) => [{ questionId: claim, answer: { value: 'YES' } }]);
+      await learner.post('/attempts', { sectionId: sections.standalone });
+
+      const history = await learner.get('/attempts?pageSize=10');
+      assert.equal(history.status, 200);
+      assert.equal(history.body.total, 3, 'lượt dở không có trong lịch sử');
+      const row = history.body.items.find((item: { id: string }) => item.id === fullTest);
+      assert.deepEqual(
+        { score: row.score, maxScore: row.maxScore, correct: row.correct, incorrect: row.incorrect, unanswered: row.unanswered },
+        { score: 3, maxScore: 6, correct: 3, incorrect: 2, unanswered: 1 },
+      );
+      for (const item of history.body.items) {
+        assert.equal(item.correct + item.incorrect + item.unanswered, item.maxScore);
+      }
+    });
+
+    test('PR-12: gom theo dạng câu và theo part, dạng yếu nhất trước, part lẻ cuối cùng', async () => {
+      const response = await learner.get('/attempts/analysis?skill=READING');
+      assert.equal(response.status, 200);
+      assert.equal(response.body.attempts, 3);
+
+      const byType = Object.fromEntries(response.body.questionTypes.map((row: { questionType: string }) => [row.questionType, row]));
+      assert.equal(response.body.questionTypes[0].questionType, 'YES_NO_NOT_GIVEN');
+      assert.deepEqual(byType.YES_NO_NOT_GIVEN, { questionType: 'YES_NO_NOT_GIVEN', total: 1, correct: 0, incorrect: 1, unanswered: 0, accuracy: 0 });
+      assert.deepEqual(byType.MULTIPLE_CHOICE_MULTIPLE, { questionType: 'MULTIPLE_CHOICE_MULTIPLE', total: 2, correct: 1, incorrect: 1, unanswered: 0, accuracy: 0.5 });
+      assert.deepEqual(byType.TRUE_FALSE_NOT_GIVEN, { questionType: 'TRUE_FALSE_NOT_GIVEN', total: 2, correct: 1, incorrect: 0, unanswered: 1, accuracy: 0.5 });
+      assert.deepEqual(byType.GAP_FILLING, { questionType: 'GAP_FILLING', total: 4, correct: 2, incorrect: 1, unanswered: 1, accuracy: 0.5 });
+
+      assert.deepEqual(response.body.parts, [
+        { part: 1, total: 4, correct: 2, incorrect: 1, unanswered: 1, accuracy: 0.5 },
+        { part: 2, total: 4, correct: 2, incorrect: 1, unanswered: 1, accuracy: 0.5 },
+        { part: null, total: 1, correct: 0, incorrect: 1, unanswered: 0, accuracy: 0 },
+      ]);
+    });
+
+    test('PR-12: kỹ năng chưa làm thì rỗng; thiếu hoặc sai skill → 400; khách → 401', async () => {
+      assert.deepEqual((await learner.get('/attempts/analysis?skill=LISTENING')).body, { skill: 'LISTENING', attempts: 0, questionTypes: [], parts: [] });
+      assert.equal((await learner.get('/attempts/analysis')).status, 400);
+      assert.equal((await learner.get('/attempts/analysis?skill=WRITING')).status, 400);
+      assert.equal((await request(app).get(`${base}/attempts/analysis?skill=READING`)).status, 401);
+    });
+  });
 }

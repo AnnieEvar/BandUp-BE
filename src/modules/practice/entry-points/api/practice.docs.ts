@@ -1,6 +1,7 @@
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
 import { accessCookie, errorExample, errors, fail, ok, publicAccess } from '../../../../docs/common.js';
 import {
+  analysisQuery,
   annotationsBody,
   attemptIdParams,
   listAttemptsQuery,
@@ -14,6 +15,7 @@ import {
 } from './request-schemas.js';
 import {
   activeAttemptList,
+  attemptAnalysis,
   annotationList,
   attempt,
   attemptHistoryPage,
@@ -124,6 +126,17 @@ export const practicePaths: ZodOpenApiPathsObject = {
       description: `${studentOnly} Every IN_PROGRESS attempt of the current user (at most one per test or section), newest first. Answers are not stored before submit, so resuming with PR-06 restores the clock and content, not the answers.\n\n${rules}`,
       security: accessCookie,
       responses: { 200: ok(activeAttemptList), ...attemptErrors },
+    },
+  },
+  '/api/v1/practice/attempts/analysis': {
+    get: {
+      tags: ['Practice'],
+      operationId: 'analyseAttempts',
+      summary: '[PR-12] Correct, incorrect and unanswered by question type and by part',
+      description: `${studentOnly} Counts every SUBMITTED attempt of the current user for one skill (full tests and single parts), in units, with current scores.\n\n${rules}`,
+      security: accessCookie,
+      requestParams: { query: analysisQuery },
+      responses: { 200: ok(attemptAnalysis), ...attemptErrors },
     },
   },
   '/api/v1/practice/attempts/{attemptId}': {

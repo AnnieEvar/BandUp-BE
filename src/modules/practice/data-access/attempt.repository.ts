@@ -198,3 +198,30 @@ export async function findActiveAttempts(userId: string) {
     select: { id: true, practiceTestId: true, startedAt: true, timeLimitMinutes: true, ...targetSelect },
   });
 }
+
+const questionForCount = {
+  questionData: true,
+  answerData: true,
+  group: { select: { questionType: true, section: { select: { id: true, practiceTestId: true, sectionOrder: true } } } },
+} as const;
+
+export async function findAnswersWithQuestions(attemptIds: string[]) {
+  return prisma.practiceAnswer.findMany({
+    where: { attemptId: { in: attemptIds } },
+    select: { attemptId: true, questionId: true, score: true, question: { select: questionForCount } },
+  });
+}
+
+export async function findSubmittedAttemptsOfSkill(userId: string, skill: PracticeSkill) {
+  return prisma.practiceAttempt.findMany({
+    where: { userId, status: 'SUBMITTED', OR: [{ practiceTest: { skill } }, { section: { skill } }] },
+    select: { id: true, practiceTestId: true, sectionId: true },
+  });
+}
+
+export async function findQuestionsOfTargets(practiceTestIds: string[], sectionIds: string[]) {
+  return prisma.question.findMany({
+    where: { group: { section: { OR: [{ practiceTestId: { in: practiceTestIds } }, { id: { in: sectionIds } }] } } },
+    select: { id: true, ...questionForCount },
+  });
+}

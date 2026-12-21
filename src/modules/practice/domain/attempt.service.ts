@@ -4,6 +4,9 @@ import { countQuestion } from '../../question-bank/domain/practice-rules.js';
 import {
   createAttempt,
   findActiveAttempts,
+  findAnswersWithQuestions,
+  findQuestionsOfTargets,
+  findSubmittedAttemptsOfSkill,
   findAttemptById,
   findHistory,
   replaceAnnotations,
@@ -67,7 +70,6 @@ async function loadTarget(attempt: AttemptTarget): Promise<Target | null> {
 }
 
 // Question numbers run continuously across parts; a question worth 2 takes two numbers (14–15).
-// The transcript gives the answers away, so it is only part of the review.
 function toContent(sections: ContentSection[], review?: Map<string, SavedAnswer>) {
   let number = 1;
 
@@ -286,26 +288,98 @@ function describeTarget(row: TargetRow) {
   };
 }
 
+type QuestionForCount = { questionData: unknown; answerData: unknown; group: { questionType: string } };
+
+const unitsOf = (question: QuestionForCount) => countQuestion(question.group.questionType, question);
+
+async function answeredUnitsByAttempt(attemptIds: string[]) {
+  const answers = await findAnswersWithQuestions(attemptIds);
+  const units = new Map<string, number>();
+  for (const answer of answers) {
+    units.set(answer.attemptId, (units.get(answer.attemptId) ?? 0) + unitsOf(answer.question));
+  }
+  return units;
+}
+
 export async function listAttempts(userId: string, filter: HistoryFilter, page: number, pageSize: number) {
   const { items, total } = await findHistory(userId, filter, page, pageSize);
+  const answeredUnits = await answeredUnitsByAttempt(items.map((item) => item.id));
 
   return {
-    items: items.map((item) => ({
-      id: item.id,
-      ...describeTarget(item),
-      score: item.score,
-      maxScore: item.maxScore,
-      band: toNumber(item.band),
-      durationSeconds: secondsBetween(item.startedAt, item.submittedAt!),
-      submittedAt: item.submittedAt,
-    })),
+    items: items.map((item) => {
+      const answered = answeredUnits.get(item.id) ?? 0;
+      return {
+        id: item.id,
+        ...describeTarget(item),
+        score: item.score,
+        maxScore: item.maxScore,
+        band: toNumber(item.band),
+        correct: item.score!,
+        incorrect: answered - item.score!,
+        unanswered: item.maxScore! - answered,
+        durationSeconds: secondsBetween(item.startedAt, item.submittedAt!),
+        submittedAt: item.submittedAt,
+      };
+    }),
     page,
     pageSize,
     total,
   };
 }
 
-// Every unfinished attempt of the student (at most one per test or section), newest first.
+type Tally = { total: number; correct: number; incorrect: number; unanswered: number };
+
+function addToTally<Key>(tallies: Map<Key, Tally>, key: Key, units: number, score: number | undefined) {
+  const tally = tallies.get(key) ?? { total: 0, correct: 0, incorrect: 0, unanswered: 0 };
+  tally.total += units;
+  if (score === undefined) {
+    tally.unanswered += units;
+  } else {
+    tally.correct += score;
+    tally.incorrect += units - score;
+  }
+  tallies.set(key, tally);
+}
+
+const nullsLast = (a: number | null, b: number | null) => (a ?? Infinity) - (b ?? Infinity);
+
+const withAccuracy = (tally: Tally) => ({
+  ...tally,
+  accuracy: tally.total === 0 ? null : Math.round((tally.correct / tally.total) * 1000) / 1000,
+});
+
+export async function analyseAttempts(userId: string, skill: PracticeSkill) {
+  const attempts = await findSubmittedAttemptsOfSkill(userId, skill);
+  const testIds = attempts.flatMap((attempt) => attempt.practiceTestId ?? []);
+  const sectionIds = attempts.flatMap((attempt) => attempt.sectionId ?? []);
+  const questions = await findQuestionsOfTargets(testIds, sectionIds);
+  const answers = await findAnswersWithQuestions(attempts.map((attempt) => attempt.id));
+  const scoreOf = new Map(answers.map((answer) => [`${answer.attemptId}:${answer.questionId}`, answer.score]));
+
+  const byType = new Map<string, Tally>();
+  const byPart = new Map<number | null, Tally>();
+
+  for (const attempt of attempts) {
+    const targetQuestions = questions.filter((question) => attempt.practiceTestId
+      ? question.group.section.practiceTestId === attempt.practiceTestId
+      : question.group.section.id === attempt.sectionId);
+
+    for (const question of targetQuestions) {
+      const units = unitsOf(question);
+      const score = scoreOf.get(`${attempt.id}:${question.id}`);
+      addToTally(byType, question.group.questionType, units, score);
+      addToTally(byPart, question.group.section.sectionOrder, units, score);
+    }
+  }
+
+  const questionTypes = [...byType].map(([questionType, tally]) => ({ questionType, ...withAccuracy(tally) }))
+    .sort((a, b) => nullsLast(a.accuracy, b.accuracy));
+  const parts = [...byPart].map(([part, tally]) => ({ part, ...withAccuracy(tally) }))
+    .sort((a, b) => nullsLast(a.part, b.part));
+
+  return { skill, attempts: attempts.length, questionTypes, parts };
+}
+
 export async function listActiveAttempts(userId: string) {
   const rows = await findActiveAttempts(userId);
 
