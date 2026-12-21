@@ -4,7 +4,7 @@ import { parseInput } from '../../../../shared/validation/parse.js';
 import { perUserLimit } from '../../../../middlewares/per-user-rate-limit.middleware.js';
 import { authenticateAccessToken } from '../../../auth/entry-points/api/authentication.middleware.js';
 import { createAvatarUpload } from '../../../media/domain/media.service.js';
-import { changeMyProfile, changeUserStatus, getMyProfile, listUsers } from '../../domain/user.service.js';
+import { changeMyProfile, changeUserStatus, findActiveUser, listUsers } from '../../domain/user.service.js';
 import { avatarUploadBody, editProfileBody, listUsersQuery, userIdParams, userStatusBody } from './request-schemas.js';
 
 export const userRouter = Router();
@@ -17,7 +17,7 @@ function accountGone(): never {
 }
 
 userRouter.get('/me', authenticateAccessToken, async (_req, res) => {
-  const user = await getMyProfile(res.locals.authUserId!);
+  const user = await findActiveUser(res.locals.authUserId!);
   if (!user) accountGone();
 
   res.json(user);
@@ -33,7 +33,7 @@ userRouter.patch('/me', authenticateAccessToken, async (req, res) => {
 
 userRouter.post('/me/avatar-upload', authenticateAccessToken, perUserLimit(10), async (req, res) => {
   const { contentType, size } = parseInput(avatarUploadBody, req.body);
-  if (!await getMyProfile(res.locals.authUserId!)) accountGone();
+  if (!await findActiveUser(res.locals.authUserId!)) accountGone();
 
   res.status(201).json(await createAvatarUpload(res.locals.authUserId!, contentType, size));
 });

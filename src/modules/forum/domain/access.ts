@@ -1,6 +1,6 @@
 import type { UserRole } from '../../../generated/prisma/enums.js';
 import { AppError } from '../../../shared/errors/app-error.js';
-import { getMyProfile } from '../../user/domain/user.service.js';
+import { findActiveUser } from '../../user/domain/user.service.js';
 import { findCommentById } from '../data-access/comment.repository.js';
 import { findSubmissionById } from '../data-access/submission.repository.js';
 
@@ -8,7 +8,7 @@ export type Viewer = { id: string; role: UserRole; displayName: string | null } 
 
 export async function loadViewer(userId: string | undefined): Promise<Viewer> {
   if (!userId) return null;
-  const user = await getMyProfile(userId);
+  const user = await findActiveUser(userId);
   return user ? { id: user.id, role: user.role, displayName: user.displayName } : null;
 }
 

@@ -1,7 +1,7 @@
 import type { RequestHandler } from 'express';
 import { AppError } from '../../../../shared/errors/app-error.js';
 import type { UserRole } from '../../../user/domain/dto/user-profile.dto.js';
-import { getMyProfile } from '../../../user/domain/user.service.js';
+import { findActiveUser } from '../../../user/domain/user.service.js';
 
 export function requireRole(allowedRoles: UserRole[]): RequestHandler {
   return async (_req, res, next) => {
@@ -11,7 +11,7 @@ export function requireRole(allowedRoles: UserRole[]): RequestHandler {
       throw new AppError(401, 'UNAUTHENTICATED', 'Authentication is required');
     }
 
-    const user = await getMyProfile(userId);
+    const user = await findActiveUser(userId);
     if (!user) {
       throw new AppError(401, 'UNAUTHENTICATED', 'Account is no longer available');
     }

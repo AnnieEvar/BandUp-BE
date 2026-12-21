@@ -12,9 +12,10 @@ process.env.TRUSTED_ORIGINS = 'http://localhost:3000';
 
 const trustedOrigin = 'http://localhost:3000';
 
-const [{ app }, { prisma }] = await Promise.all([
+const [{ app }, { prisma }, { ipLimit }] = await Promise.all([
   import('../src/app.js'),
   import('../src/prisma.js'),
+  import('../src/modules/auth/entry-points/api/rate-limit.middleware.js'),
 ]);
 
 test('GET / returns the API status', async () => {
@@ -100,6 +101,30 @@ test('Malformed JSON returns 400 INVALID_JSON', async () => {
   assert.deepEqual(response.body, {
     error: { code: 'INVALID_JSON', message: 'Request body is not valid JSON', details: [] },
   });
+});
+
+test('An IP limiter answers 429 RATE_LIMITED once the limit is used up', async () => {
+  const limited = express();
+  limited.get('/ping', ipLimit(2), (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  assert.equal((await request(limited).get('/ping')).status, 200);
+  assert.equal((await request(limited).get('/ping')).status, 200);
+  const blocked = await request(limited).get('/ping');
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.body.error.code, 'RATE_LIMITED');
+});
+
+test('Refresh has its own counter, so many refreshes do not block login', async () => {
+  for (let index = 0; index < 51; index++) {
+    const refresh = await request(app).post('/api/v1/auth/refresh').set('Origin', trustedOrigin);
+    assert.equal(refresh.status, 401);
+  }
+
+  // An empty body fails validation before any database work: 400, not 429.
+  const login = await request(app).post('/api/v1/auth/login').set('Origin', trustedOrigin).send({});
+  assert.equal(login.status, 400);
 });
 
 test('Admin routes require an active account with a current ADMIN role', async (t) => {
