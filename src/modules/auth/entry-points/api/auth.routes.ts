@@ -15,12 +15,13 @@ import {
   setAccessTokenCookie,
   setRefreshTokenCookie,
 } from './cookie.helper.js';
-import { authRateLimiter } from './rate-limit.middleware.js';
+import { perUserLimit } from '../../../../middlewares/per-user-rate-limit.middleware.js';
+import { refreshLimiter, signInLimiter } from './rate-limit.middleware.js';
 import { changePasswordBody, loginBody, registerBody } from './request-schemas.js';
 
 export const authRouter = Router();
 
-authRouter.post('/register', authRateLimiter, async (req, res) => {
+authRouter.post('/register', signInLimiter, async (req, res) => {
   const { email, password } = parseInput(registerBody, req.body ?? {});
   const user = await registerUser(email, password);
   if (user === null) {
@@ -30,7 +31,7 @@ authRouter.post('/register', authRateLimiter, async (req, res) => {
   res.status(201).json(user);
 });
 
-authRouter.post('/login', authRateLimiter, async (req, res) => {
+authRouter.post('/login', signInLimiter, async (req, res) => {
   const { email, password } = parseInput(loginBody, req.body ?? {});
   const loginResult = await loginUser(email, password);
   if (loginResult === null) {
@@ -42,7 +43,7 @@ authRouter.post('/login', authRateLimiter, async (req, res) => {
   res.set('Cache-Control', 'no-store').json(loginResult.user);
 });
 
-authRouter.post('/refresh', authRateLimiter, async (req, res) => {
+authRouter.post('/refresh', refreshLimiter, async (req, res) => {
   const refreshToken = getRefreshTokenCookie(req);
   if (!refreshToken) {
     throw new AppError(401, 'UNAUTHENTICATED', 'Refresh token is missing');
@@ -65,7 +66,7 @@ authRouter.post('/logout', async (req, res) => {
   res.status(200).json({ message: 'Logged out successfully' });
 });
 
-authRouter.put('/password', authRateLimiter, authenticateAccessToken, async (req, res) => {
+authRouter.put('/password', authenticateAccessToken, perUserLimit(5), async (req, res) => {
   const { currentPassword, newPassword } = parseInput(changePasswordBody, req.body ?? {});
   await changePassword(res.locals.authUserId!, currentPassword, newPassword, getRefreshTokenCookie(req));
   res.status(204).end();
