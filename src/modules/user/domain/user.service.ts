@@ -11,7 +11,9 @@ import {
   type UserFilter,
 } from '../data-access/user.repository.js';
 
-export async function getMyProfile(
+// The one place that decides whether an account can still be used: null when it is
+// missing, deleted or deactivated. Every module checks the caller through this.
+export async function findActiveUser(
   userId: string,
 ): Promise<UserProfileDto | null> {
   const user = await findProfileById(userId);
@@ -40,13 +42,13 @@ export async function changeMyProfile(
   userId: string,
   changes: { displayName?: string; avatarUrl?: string | null },
 ): Promise<UserProfileDto | null> {
-  const user = await getMyProfile(userId);
+  const user = await findActiveUser(userId);
   if (!user) return null;
 
   if (changes.avatarUrl !== undefined) await checkAvatarUrl(userId, changes.avatarUrl, user.avatarUrl);
 
   await updateProfile(userId, changes);
-  return getMyProfile(userId);
+  return findActiveUser(userId);
 }
 
 export async function listUsers(filter: UserFilter, page: number, pageSize: number) {

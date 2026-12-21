@@ -20,7 +20,7 @@ import {
   hashToken,
   refreshTokenTtlSeconds,
 } from './token.service.js';
-import { getMyProfile } from '../../user/domain/user.service.js';
+import { findActiveUser } from '../../user/domain/user.service.js';
 
 // Two tabs often refresh at the same moment with the same cookie. The second one, arriving
 // within this window, is not treated as a stolen token.
@@ -82,12 +82,12 @@ export async function refreshSession(token: string): Promise<{ accessToken: stri
       await revokeSession(rotated.id);
       return null;
     }
-    if (!await getMyProfile(rotated.userId)) return null;
+    if (!await findActiveUser(rotated.userId)) return null;
     return { accessToken: await createAccessToken(rotated.userId), refresh: null };
   }
 
   if (session.revokedAt || session.expiresAt <= new Date()) return null;
-  if (!await getMyProfile(session.userId)) {
+  if (!await findActiveUser(session.userId)) {
     await revokeSession(session.id);
     return null;
   }
@@ -115,7 +115,7 @@ export async function logoutSession(token: string | null) {
 // Keeps the session of the device that changed the password; every other device is logged out.
 export async function changePassword(userId: string, currentPassword: string, newPassword: string, refreshToken: string | null) {
   const passwordHash = await findPasswordHash(userId);
-  if (!passwordHash || !await getMyProfile(userId)) {
+  if (!passwordHash || !await findActiveUser(userId)) {
     throw new AppError(401, 'UNAUTHENTICATED', 'Account is no longer available');
   }
   if (!await verifyPassword(currentPassword, passwordHash)) {
