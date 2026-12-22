@@ -189,6 +189,9 @@ const historyItem = z
     score: z.int(),
     maxScore: z.int(),
     band,
+    correct: z.int().min(0).meta({ description: 'Equals score. Counted in units: a "Choose TWO" question is 2.' }),
+    incorrect: z.int().min(0),
+    unanswered: z.int().min(0).meta({ description: 'correct + incorrect + unanswered = maxScore.' }),
     durationSeconds: z.int(),
     submittedAt: timestamp,
   })
@@ -218,3 +221,24 @@ export const activeAttemptList = z
 export const sourceList = z
   .strictObject({ items: z.array(z.string()).meta({ description: 'Sorted, without duplicates.', example: ['Cambridge 18', 'Cambridge 19'] }) })
   .meta({ id: 'SourceList' });
+
+const tally = {
+  total: z.int().min(0).meta({ description: 'Units: a "Choose TWO" question is 2.' }),
+  correct: z.int().min(0),
+  incorrect: z.int().min(0),
+  unanswered: z.int().min(0),
+  accuracy: z.number().min(0).max(1).nullable().meta({ description: 'correct / total, 3 decimals; null when total is 0.', example: 0.775 }),
+};
+
+export const attemptAnalysis = z
+  .strictObject({
+    skill,
+    attempts: z.int().min(0).meta({ description: 'Submitted attempts counted.' }),
+    questionTypes: z
+      .array(z.strictObject({ questionType, ...tally }))
+      .meta({ description: 'Weakest first (lowest accuracy).' }),
+    parts: z
+      .array(z.strictObject({ part: z.int().min(1).max(4).nullable().meta({ description: 'Position in the test; null for standalone sections.' }), ...tally }))
+      .meta({ description: 'Ordered by part, null last.' }),
+  })
+  .meta({ id: 'AttemptAnalysis' });

@@ -54,6 +54,8 @@ export const listAttemptsQuery = z.strictObject({
   sectionId: z.uuid().optional().meta({ description: 'Only section-practice attempts of this section.' }),
 });
 
+export const analysisQuery = z.strictObject({ skill });
+
 export const startAttemptBody = z
   .union([
     z.strictObject({
