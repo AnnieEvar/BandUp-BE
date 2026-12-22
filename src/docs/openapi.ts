@@ -47,7 +47,7 @@ export const openapiDocument = createDocument({
   ],
   tags: [
     { name: 'System', description: 'API availability.' },
-    { name: 'Auth', description: 'Register, log in, refresh access, log out and change the password.' },
+    { name: 'Auth', description: 'Register, log in, refresh access, log out, change or reset the password.' },
     { name: 'Users', description: 'Read and change the authenticated user profile and avatar.' },
     { name: 'Admin Users', description: 'List accounts and deactivate or reactivate them. Admin only.' },
     { name: 'Practice Tests', description: 'Full tests (QB-01 – QB-08, QB-26). Admin only.' },

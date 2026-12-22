@@ -38,6 +38,15 @@ function readPort(): number {
   return port;
 }
 
+function isOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
 function readTrustedOrigins(nodeEnv: string, port: number): readonly string[] {
   const configuredOrigins = process.env.TRUSTED_ORIGINS?.trim();
 
@@ -54,20 +63,8 @@ function readTrustedOrigins(nodeEnv: string, port: number): readonly string[] {
 
   const origins = configuredOrigins.split(',').map((value) => {
     const origin = value.trim();
-
-    try {
-      const url = new URL(origin);
-      if (
-        (url.protocol !== 'http:' && url.protocol !== 'https:') ||
-        url.origin !== origin
-      ) {
-        throw new Error();
-      }
-
-      return origin;
-    } catch {
-      throw new Error(`Invalid trusted origin: ${origin}`);
-    }
+    if (!isOrigin(origin)) throw new Error(`Invalid trusted origin: ${origin}`);
+    return origin;
   });
 
   if (origins.length === 0 || origins.some((origin) => origin === '')) {
@@ -120,6 +117,34 @@ function readObjectStorage(nodeEnv: string) {
   };
 }
 
+function readMail(nodeEnv: string) {
+  const values = {
+    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID?.trim(),
+    GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET?.trim(),
+    GOOGLE_REFRESH_TOKEN: process.env.GOOGLE_REFRESH_TOKEN?.trim(),
+    MAIL_FROM_EMAIL: process.env.MAIL_FROM_EMAIL?.trim(),
+  };
+  const missing = Object.keys(values).filter((name) => !values[name as keyof typeof values]);
+  const appUrl = process.env.APP_URL?.trim();
+
+  if (nodeEnv === 'production' && !appUrl) missing.push('APP_URL');
+  const gmailConfigured = missing.length === 0;
+  const nothingConfigured = missing.length === Object.keys(values).length && nodeEnv !== 'production';
+  if (!gmailConfigured && !nothingConfigured) throw new Error(`Missing ${missing.join(', ')}`);
+
+  const origin = appUrl || 'http://localhost:5190';
+  if (!isOrigin(origin)) throw new Error('APP_URL must be an origin such as https://bandup.example (no path, no trailing slash)');
+
+  return {
+    gmail: gmailConfigured
+      ? { clientId: values.GOOGLE_CLIENT_ID!, clientSecret: values.GOOGLE_CLIENT_SECRET!, refreshToken: values.GOOGLE_REFRESH_TOKEN! }
+      : null,
+    fromEmail: values.MAIL_FROM_EMAIL ?? '',
+    fromName: process.env.MAIL_FROM_NAME?.trim() || 'BandUp',
+    appUrl: origin,
+  };
+}
+
 const nodeEnv = process.env.NODE_ENV ?? 'development';
 const port = readPort();
 
@@ -135,4 +160,5 @@ export const env = Object.freeze({
   trustProxy: readTrustProxy(),
   cookieSameSite: readCookieSameSite(),
   objectStorage: readObjectStorage(nodeEnv),
+  mail: readMail(nodeEnv),
 });

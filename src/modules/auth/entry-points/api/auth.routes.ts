@@ -8,6 +8,7 @@ import {
   refreshSession,
   registerUser,
 } from '../../domain/auth.service.js';
+import { confirmPasswordReset, requestPasswordReset } from '../../domain/password.service.js';
 import { authenticateAccessToken } from './authentication.middleware.js';
 import {
   clearAuthCookies,
@@ -17,7 +18,13 @@ import {
 } from './cookie.helper.js';
 import { perUserLimit } from '../../../../middlewares/per-user-rate-limit.middleware.js';
 import { refreshLimiter, signInLimiter } from './rate-limit.middleware.js';
-import { changePasswordBody, loginBody, registerBody } from './request-schemas.js';
+import {
+  changePasswordBody,
+  loginBody,
+  passwordResetBody,
+  passwordResetConfirmBody,
+  registerBody,
+} from './request-schemas.js';
 
 export const authRouter = Router();
 
@@ -69,5 +76,17 @@ authRouter.post('/logout', async (req, res) => {
 authRouter.put('/password', authenticateAccessToken, perUserLimit(5), async (req, res) => {
   const { currentPassword, newPassword } = parseInput(changePasswordBody, req.body ?? {});
   await changePassword(res.locals.authUserId!, currentPassword, newPassword, getRefreshTokenCookie(req));
+  res.status(204).end();
+});
+
+authRouter.post('/password-reset', signInLimiter, async (req, res) => {
+  const { email } = parseInput(passwordResetBody, req.body ?? {});
+  await requestPasswordReset(email);
+  res.status(202).json({ message: 'If an account uses this email, a reset link has been sent' });
+});
+
+authRouter.post('/password-reset/confirm', signInLimiter, async (req, res) => {
+  const { token, newPassword } = parseInput(passwordResetConfirmBody, req.body ?? {});
+  await confirmPasswordReset(token, newPassword);
   res.status(204).end();
 });
