@@ -118,25 +118,28 @@ function readObjectStorage(nodeEnv: string) {
 }
 
 function readMail(nodeEnv: string) {
-  const apiKey = process.env.BREVO_API_KEY?.trim();
-  const fromEmail = process.env.MAIL_FROM_EMAIL?.trim();
+  const values = {
+    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID?.trim(),
+    GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET?.trim(),
+    GOOGLE_REFRESH_TOKEN: process.env.GOOGLE_REFRESH_TOKEN?.trim(),
+    MAIL_FROM_EMAIL: process.env.MAIL_FROM_EMAIL?.trim(),
+  };
+  const missing = Object.keys(values).filter((name) => !values[name as keyof typeof values]);
   const appUrl = process.env.APP_URL?.trim();
-  const isProduction = nodeEnv === 'production';
 
-  if (isProduction) {
-    const missing = Object.entries({ BREVO_API_KEY: apiKey, MAIL_FROM_EMAIL: fromEmail, APP_URL: appUrl })
-      .filter(([, value]) => !value)
-      .map(([name]) => name);
-    if (missing.length > 0) throw new Error(`Missing ${missing.join(', ')}`);
-  }
-  if (apiKey && !fromEmail) throw new Error('MAIL_FROM_EMAIL is required when BREVO_API_KEY is set');
+  if (nodeEnv === 'production' && !appUrl) missing.push('APP_URL');
+  const gmailConfigured = missing.length === 0;
+  const nothingConfigured = missing.length === Object.keys(values).length && nodeEnv !== 'production';
+  if (!gmailConfigured && !nothingConfigured) throw new Error(`Missing ${missing.join(', ')}`);
 
   const origin = appUrl || 'http://localhost:5190';
   if (!isOrigin(origin)) throw new Error('APP_URL must be an origin such as https://bandup.example (no path, no trailing slash)');
 
   return {
-    brevoApiKey: apiKey || null,
-    fromEmail: fromEmail || 'no-reply@bandup.local',
+    gmail: gmailConfigured
+      ? { clientId: values.GOOGLE_CLIENT_ID!, clientSecret: values.GOOGLE_CLIENT_SECRET!, refreshToken: values.GOOGLE_REFRESH_TOKEN! }
+      : null,
+    fromEmail: values.MAIL_FROM_EMAIL ?? '',
     fromName: process.env.MAIL_FROM_NAME?.trim() || 'BandUp',
     appUrl: origin,
   };

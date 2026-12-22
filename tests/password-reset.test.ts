@@ -116,7 +116,7 @@ if (!testDatabaseUrl) {
     test('gửi thư lỗi → người dùng vẫn nhận 202, token bị xóa để xin lại được ngay', async () => {
       const originalError = console.error;
       console.error = () => {};
-      useMailerForTests({ send: () => Promise.reject(new Error('Brevo is down')) });
+      useMailerForTests({ send: () => Promise.reject(new Error('Gmail is down')) });
       try {
         assert.equal((await askReset(emails[0])).status, 202);
         await settle();

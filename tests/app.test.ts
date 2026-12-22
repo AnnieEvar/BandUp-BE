@@ -91,12 +91,15 @@ test('Invalid TRUST_PROXY or COOKIE_SAME_SITE stops the server from starting', (
 // against a real database (TEST_DATABASE_URL).
 
 test('Email settings are checked when the server starts', () => {
-  const noMail = { BREVO_API_KEY: '', MAIL_FROM_EMAIL: '', MAIL_FROM_NAME: '', APP_URL: '' };
+  const noMail = { GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', GOOGLE_REFRESH_TOKEN: '', MAIL_FROM_EMAIL: '', MAIL_FROM_NAME: '', APP_URL: '' };
   const production = {
     NODE_ENV: 'production', TRUSTED_ORIGINS: 'https://bandup.example',
     R2_ACCOUNT_ID: 'x', R2_ACCESS_KEY_ID: 'x', R2_SECRET_ACCESS_KEY: 'x', R2_PUBLIC_BUCKET: 'x', R2_PUBLIC_URL: 'https://files.example',
   };
-  const mail = { BREVO_API_KEY: 'xkeysib-test', MAIL_FROM_EMAIL: 'bandup@example.com', APP_URL: 'https://bandup.example' };
+  const mail = {
+    GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret', GOOGLE_REFRESH_TOKEN: 'token',
+    MAIL_FROM_EMAIL: 'bandup@example.com', APP_URL: 'https://bandup.example',
+  };
   const loadEnv = (extra: Record<string, string>) => spawnSync(
     process.execPath,
     ['--import', 'tsx', '--input-type=module', '-e', "await import('./src/config/env.ts')"],
@@ -108,10 +111,11 @@ test('Email settings are checked when the server starts', () => {
 
   const missing = loadEnv(production);
   assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /Missing BREVO_API_KEY, MAIL_FROM_EMAIL, APP_URL/);
+  assert.match(missing.stderr, /Missing GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN, MAIL_FROM_EMAIL, APP_URL/);
 
-  const keyWithoutSender = loadEnv({ BREVO_API_KEY: 'xkeysib-test' });
-  assert.match(keyWithoutSender.stderr, /MAIL_FROM_EMAIL is required/);
+  const halfConfigured = loadEnv({ GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' });
+  assert.notEqual(halfConfigured.status, 0);
+  assert.match(halfConfigured.stderr, /Missing GOOGLE_REFRESH_TOKEN, MAIL_FROM_EMAIL/);
 
   const appUrlWithPath = loadEnv({ APP_URL: 'https://bandup.example/app/' });
   assert.match(appUrlWithPath.stderr, /APP_URL must be an origin/);

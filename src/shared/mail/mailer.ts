@@ -1,5 +1,5 @@
 import { env } from '../../config/env.js';
-import { BrevoMailer } from './brevo-mailer.js';
+import { GmailMailer } from './gmail-mailer.js';
 
 export type MailMessage = {
   to: string;
@@ -24,8 +24,8 @@ export class MemoryMailer implements Mailer {
   }
 }
 
-export let mailer: Mailer = env.mail.brevoApiKey
-  ? new BrevoMailer(env.mail.brevoApiKey, { email: env.mail.fromEmail, name: env.mail.fromName })
+export let mailer: Mailer = env.mail.gmail
+  ? new GmailMailer(env.mail.gmail, { email: env.mail.fromEmail, name: env.mail.fromName })
   : new MemoryMailer(env.nodeEnv !== 'test');
 
 export function useMailerForTests(testMailer: Mailer) {
