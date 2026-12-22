@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { parseInput } from '../../../../shared/validation/parse.js';
 import { readAccessTokenIfPresent } from '../../../auth/entry-points/api/authentication.middleware.js';
 import {
+  analyseAttempts,
   editAnnotations,
   getAttempt,
   listActiveAttempts,
@@ -11,6 +12,7 @@ import {
 } from '../../domain/attempt.service.js';
 import { getSection, getTest, listSections, listSources, listTests } from '../../domain/catalog.service.js';
 import {
+  analysisQuery,
   annotationsBody,
   attemptIdParams,
   listAttemptsQuery,
@@ -68,6 +70,11 @@ practiceAttemptRouter.get('/', async (req, res) => {
 
 practiceAttemptRouter.get('/active', async (_req, res) => {
   res.json(await listActiveAttempts(res.locals.authUserId!));
+});
+
+practiceAttemptRouter.get('/analysis', async (req, res) => {
+  const { skill } = parseInput(analysisQuery, req.query);
+  res.json(await analyseAttempts(res.locals.authUserId!, skill));
 });
 
 practiceAttemptRouter.get('/:attemptId', async (req, res) => {
