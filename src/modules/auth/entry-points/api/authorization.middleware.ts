@@ -23,3 +23,18 @@ export function requireRole(allowedRoles: UserRole[]): RequestHandler {
     next();
   };
 }
+
+// Teacher features (grading) need a TEACHER account whose latest application was approved.
+export const requireApprovedTeacher: RequestHandler = async (_req, res, next) => {
+  const userId = res.locals.authUserId;
+  if (!userId) throw new AppError(401, 'UNAUTHENTICATED', 'Authentication is required');
+
+  const user = await findActiveUser(userId);
+  if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'Account is no longer available');
+  if (user.role !== 'TEACHER') throw new AppError(403, 'FORBIDDEN', 'You do not have permission to perform this action');
+  if (user.teacherStatus !== 'APPROVED') {
+    throw new AppError(403, 'TEACHER_NOT_APPROVED', 'Your teacher application has not been approved yet');
+  }
+
+  next();
+};

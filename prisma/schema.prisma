@@ -147,6 +147,7 @@ model User {
   comments            Comment[]
   votes               Vote[]
   teacherApplications TeacherApplication[]
+  gradings            Grading[]
 
   @@map("users")
 }
@@ -409,11 +410,39 @@ model Submission {
   answers  SubmissionAnswer[]
   comments Comment[]
   votes    Vote[]
+  grading  Grading?
 
   @@unique([authorId, idempotencyKey])
   @@index([sectionId, createdAt(sort: Desc)])
   @@index([authorId, createdAt(sort: Desc)])
   @@map("submissions")
+}
+
+// One grading per submission; a graded submission is locked.
+// SQL: Writing has taskResponse and coherenceCohesion, Speaking has fluencyCoherence and pronunciation;
+// every band is a whole number 0–9; overallBand is a multiple of 0.5.
+model Grading {
+  id                String     @id @default(uuid()) @db.Uuid
+  submissionId      String     @unique @map("submission_id") @db.Uuid
+  teacherId         String     @map("teacher_id") @db.Uuid
+  skill             ForumSkill
+  taskResponse      Int?       @map("task_response") @db.SmallInt
+  coherenceCohesion Int?       @map("coherence_cohesion") @db.SmallInt
+  fluencyCoherence  Int?       @map("fluency_coherence") @db.SmallInt
+  pronunciation     Int?       @db.SmallInt
+  lexicalResource   Int        @map("lexical_resource") @db.SmallInt
+  grammaticalRange  Int        @map("grammatical_range") @db.SmallInt
+  overallBand       Decimal    @map("overall_band") @db.Decimal(2, 1)
+  feedback          String     @db.Text
+  editedAt          DateTime?  @map("edited_at") @db.Timestamptz(3)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  teacher    User       @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+
+  @@index([teacherId, createdAt(sort: Desc)])
+  @@map("gradings")
 }
 
 // audioKey is a key in the private bucket, not a URL.

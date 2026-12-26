@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { parseInput } from '../../../../shared/validation/parse.js';
 import { authenticateAccessToken, readAccessTokenIfPresent } from '../../../auth/entry-points/api/authentication.middleware.js';
-import { requireRole } from '../../../auth/entry-points/api/authorization.middleware.js';
+import { requireApprovedTeacher, requireRole } from '../../../auth/entry-points/api/authorization.middleware.js';
+import { editGrading, gradeSubmission, listGradingQueue, listMyGradings } from '../../domain/grading.service.js';
 import { createComment, deleteComment, editComment, listComments } from '../../domain/comment.service.js';
 import { getSection, listSections } from '../../domain/section.service.js';
 import {
@@ -20,7 +21,11 @@ import {
   createCommentBody,
   createSubmissionBody,
   editCommentBody,
+  editGradingBody,
   editSubmissionBody,
+  gradeBody,
+  gradingQueueQuery,
+  myGradingsQuery,
   forumSectionIdParams,
   listSectionsQuery,
   submitHeaders,
@@ -32,11 +37,16 @@ import {
 
 export const forumRouter = Router();
 
+// Mounted behind authenticateAccessToken and requireApprovedTeacher in app.ts.
+export const teacherRouter = Router();
+
 const student = [authenticateAccessToken, requireRole(['STUDENT'])];
 const submitLimit = perUserLimit(5);
 const editLimit = perUserLimit(10);
 const commentLimit = perUserLimit(10);
 const voteLimit = perUserLimit(60);
+const teacher = [authenticateAccessToken, requireApprovedTeacher];
+const gradeLimit = perUserLimit(10);
 
 forumRouter.get('/sections', readAccessTokenIfPresent, async (req, res) => {
   const { page, pageSize, ...filter } = parseInput(listSectionsQuery, req.query);
@@ -87,6 +97,28 @@ forumRouter.delete('/submissions/:submissionId', authenticateAccessToken, async 
   const { submissionId } = parseInput(submissionIdParams, req.params);
   await deleteSubmission(submissionId, res.locals.authUserId!);
   res.status(204).end();
+});
+
+forumRouter.post('/submissions/:submissionId/grading', ...teacher, gradeLimit, async (req, res) => {
+  const { submissionId } = parseInput(submissionIdParams, req.params);
+  const body = parseInput(gradeBody, req.body);
+  res.status(201).json(await gradeSubmission(submissionId, res.locals.authUserId!, body));
+});
+
+forumRouter.put('/submissions/:submissionId/grading', ...teacher, gradeLimit, async (req, res) => {
+  const { submissionId } = parseInput(submissionIdParams, req.params);
+  const body = parseInput(editGradingBody, req.body);
+  res.json(await editGrading(submissionId, res.locals.authUserId!, body));
+});
+
+teacherRouter.get('/grading-queue', async (req, res) => {
+  const { page, pageSize, sort, ...filter } = parseInput(gradingQueueQuery, req.query);
+  res.json(await listGradingQueue(filter, sort, page, pageSize));
+});
+
+teacherRouter.get('/gradings', async (req, res) => {
+  const { page, pageSize } = parseInput(myGradingsQuery, req.query);
+  res.json(await listMyGradings(res.locals.authUserId!, page, pageSize));
 });
 
 forumRouter.get('/submissions/:submissionId/comments', readAccessTokenIfPresent, async (req, res) => {

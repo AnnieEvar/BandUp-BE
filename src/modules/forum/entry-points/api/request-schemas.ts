@@ -32,6 +32,8 @@ export const listSubmissionsQuery = z.strictObject({
   part: part.optional(),
   category: category.optional(),
   sort: z.enum(['new', 'top']).default('new').meta({ description: 'new: newest first. top: most upvotes first.' }),
+  graded: z.enum(['true', 'false']).transform((value) => value === 'true').optional()
+    .meta({ description: 'true = graded by a teacher, false = not graded yet.' }),
 });
 
 export const mySubmissionsQuery = z.strictObject({
@@ -66,6 +68,41 @@ export const editSubmissionBody = z
   .meta({ id: 'EditSubmissionRequest', description: 'Writing only. Send every answer of the submission.' });
 
 export const visibilityBody = z.strictObject({ visibility }).meta({ id: 'ChangeVisibilityRequest' });
+
+const band = z.int().min(0).max(9).meta({ description: 'Whole band 0–9.' });
+
+const scores = z
+  .union([
+    z.strictObject({ taskResponse: band, coherenceCohesion: band, lexicalResource: band, grammaticalRange: band })
+      .meta({ id: 'WritingScores', description: 'Writing. taskResponse is shown as Task Achievement for Task 1.' }),
+    z.strictObject({ fluencyCoherence: band, lexicalResource: band, grammaticalRange: band, pronunciation: band })
+      .meta({ id: 'SpeakingScores', description: 'Speaking.' }),
+  ])
+  .meta({ description: 'The four criteria of the submission\'s skill.' });
+
+const feedback = z.string().trim().min(1).max(6_000).meta({ description: 'Plain text, 1-6,000 characters.' });
+
+export const gradeBody = z
+  .strictObject({
+    submissionEditedAt: z.iso.datetime().nullable().transform((value) => (value === null ? null : new Date(value)))
+      .meta({ description: 'editedAt of the submission as you read it (null if never edited). If the author changed it since, the grading is refused.' }),
+    scores,
+    feedback,
+  })
+  .meta({ id: 'GradeSubmissionRequest' });
+
+export const editGradingBody = z.strictObject({ scores, feedback }).meta({ id: 'EditGradingRequest' });
+
+export const gradingQueueQuery = z.strictObject({
+  page,
+  pageSize,
+  skill: skill.optional(),
+  part: part.optional(),
+  sort: z.enum(['priority', 'oldest']).default('priority')
+    .meta({ description: 'priority: hours waited + 12 × min(upvotes, 5), highest first. oldest: longest wait first.' }),
+});
+
+export const myGradingsQuery = z.strictObject({ page, pageSize });
 
 export const commentIdParams = z.object({ commentId: z.uuid().meta({ description: 'Comment UUID.' }) });
 

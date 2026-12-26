@@ -6,7 +6,11 @@ import {
   createCommentBody,
   createSubmissionBody,
   editCommentBody,
+  editGradingBody,
   editSubmissionBody,
+  gradeBody,
+  gradingQueueQuery,
+  myGradingsQuery,
   forumSectionIdParams,
   listSectionsQuery,
   listSubmissionsQuery,
@@ -15,7 +19,18 @@ import {
   visibilityBody,
   submitHeaders,
 } from './request-schemas.js';
-import { commentItem, commentList, forumSectionPage, forumSectionView, submissionDetail, submissionPage, voteResult } from './response-schemas.js';
+import {
+  commentItem,
+  commentList,
+  forumSectionPage,
+  forumSectionView,
+  grading,
+  gradingQueuePage,
+  myGradingPage,
+  submissionDetail,
+  submissionPage,
+  voteResult,
+} from './response-schemas.js';
 
 type Operation = {
   id: string;
@@ -23,6 +38,7 @@ type Operation = {
   summary: string;
   description: string;
   isPublic?: boolean;
+  tag?: string;
   params?: ZodOpenApiOperationObject['requestParams'];
   body?: { schema: z.ZodType; example?: unknown };
   responses: ZodOpenApiResponsesObject;
@@ -30,10 +46,10 @@ type Operation = {
 
 function forum(operation: Operation): ZodOpenApiOperationObject {
   return {
-    tags: ['Forum'],
+    tags: [operation.tag ?? 'Forum'],
     operationId: operation.id,
     summary: `[${operation.apiId}] ${operation.summary}`,
-    description: `${operation.description}\n\nRules: docs/specs/forum.md.`,
+    description: `${operation.description}\n\nRules: docs/specs/${operation.tag === 'Grading' ? 'grading' : 'forum'}.md.`,
     security: operation.isPublic ? publicAccess : accessCookie,
     requestParams: operation.params,
     ...(operation.body && {
@@ -54,7 +70,13 @@ function forum(operation: Operation): ZodOpenApiOperationObject {
 const publicNote = 'Guests can call it. With a valid access cookie the response also has your own data (mySubmissionCount, myVote).';
 const sectionNotFound = fail('Section not found or still DRAFT (NOT_FOUND).');
 const submissionNotFound = fail('Submission not found, or you cannot see it (NOT_FOUND).');
-const deleted = fail('CONTENT_DELETED: the submission was deleted.');
+const deleted = fail('CONTENT_DELETED (the submission was deleted) or SUBMISSION_LOCKED (a teacher graded it).');
+const teacherOnly = fail('Not a TEACHER (FORBIDDEN), the teacher application is not approved (TEACHER_NOT_APPROVED), or ORIGIN_NOT_ALLOWED.');
+const gradingExample = {
+  submissionEditedAt: null,
+  scores: { taskResponse: 7, coherenceCohesion: 6, lexicalResource: 7, grammaticalRange: 6 },
+  feedback: 'Bố cục rõ, có quan điểm xuyên suốt. Đoạn 2 thiếu ví dụ cụ thể.',
+};
 const detailOk = ok(submissionDetail);
 
 export const forumPaths: ZodOpenApiPathsObject = {
@@ -143,7 +165,7 @@ export const forumPaths: ZodOpenApiPathsObject = {
       responses: {
         200: detailOk,
         404: submissionNotFound,
-        409: fail('CONTENT_DELETED or SECTION_ARCHIVED.'),
+        409: fail('CONTENT_DELETED, SECTION_ARCHIVED or SUBMISSION_LOCKED (a teacher graded it).'),
         422: fail('NOT_EDITABLE: Speaking submissions cannot be edited.'),
         429: errors.rateLimited,
       },
@@ -166,6 +188,62 @@ export const forumPaths: ZodOpenApiPathsObject = {
       params: { path: submissionIdParams },
       body: { schema: visibilityBody, example: { visibility: 'PRIVATE' } },
       responses: { 200: detailOk, 404: submissionNotFound, 409: deleted },
+    }),
+  },
+  '/api/v1/forum/submissions/{submissionId}/grading': {
+    post: forum({
+      id: 'gradeSubmission',
+      apiId: 'GR-02',
+      summary: 'Grade a submission (verified TEACHER)',
+      description: 'PUBLIC, not deleted, section ACTIVE, not graded yet: one grading per submission. Whole bands 0–9 on the four criteria of the skill; the BE computes overallBand. Send the submission\'s editedAt as you read it: if the author changed it since, the grading is refused. The submission is then locked and the author gets an email.',
+      tag: 'Grading',
+      params: { path: submissionIdParams },
+      body: { schema: gradeBody, example: gradingExample },
+      responses: {
+        201: ok(grading, 'Graded.'),
+        403: teacherOnly,
+        404: submissionNotFound,
+        409: fail('ALREADY_GRADED, SUBMISSION_CHANGED (reload and grade again), CONTENT_DELETED or SECTION_ARCHIVED.'),
+        429: errors.rateLimited,
+      },
+    }),
+    put: forum({
+      id: 'editGrading',
+      apiId: 'GR-03',
+      summary: 'Change your grading',
+      description: 'Only the teacher who graded it, while the section is ACTIVE. The BE recomputes overallBand, sets editedAt and emails the author again.',
+      tag: 'Grading',
+      params: { path: submissionIdParams },
+      body: { schema: editGradingBody, example: { scores: gradingExample.scores, feedback: gradingExample.feedback } },
+      responses: {
+        200: ok(grading),
+        403: teacherOnly,
+        404: fail('Submission not found, you cannot see it, or it has no grading (NOT_FOUND).'),
+        409: fail('SECTION_ARCHIVED.'),
+        429: errors.rateLimited,
+      },
+    }),
+  },
+  '/api/v1/teacher/grading-queue': {
+    get: forum({
+      id: 'listGradingQueue',
+      apiId: 'GR-01',
+      summary: 'Submissions waiting for a grading (verified TEACHER)',
+      description: 'PUBLIC, not deleted, not graded, section ACTIVE, author ACTIVE. Ranked by priority = hours waited + 12 × min(upvotes, 5): upvotes move a submission up, and every submission still rises as it waits. total is the number waiting.',
+      tag: 'Grading',
+      params: { query: gradingQueueQuery },
+      responses: { 200: ok(gradingQueuePage), 403: teacherOnly },
+    }),
+  },
+  '/api/v1/teacher/gradings': {
+    get: forum({
+      id: 'listMyGradings',
+      apiId: 'GR-04',
+      summary: 'Submissions you graded (verified TEACHER)',
+      description: 'Newest first, with how many you graded this week (from Monday, Vietnam time).',
+      tag: 'Grading',
+      params: { query: myGradingsQuery },
+      responses: { 200: ok(myGradingPage), 403: teacherOnly },
     }),
   },
   '/api/v1/forum/submissions/{submissionId}/comments': {
