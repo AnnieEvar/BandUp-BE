@@ -24,6 +24,14 @@ enum UserStatus {
   @@map("user_status")
 }
 
+enum TeacherApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+
+  @@map("teacher_application_status")
+}
+
 enum PracticeSkill {
   READING
   LISTENING
@@ -119,16 +127,18 @@ enum SubmissionVisibility {
 }
 
 model User {
-  id           String     @id @default(uuid()) @db.Uuid
-  email        String     @unique @db.VarChar(255)
-  passwordHash String     @map("password_hash") @db.VarChar(255)
-  displayName  String?    @map("display_name") @db.VarChar(100)
-  avatarUrl    String?    @map("avatar_url") @db.Text
-  role         UserRole   @default(STUDENT)
-  status       UserStatus @default(ACTIVE)
-  deletedAt    DateTime?  @map("deleted_at") @db.Timestamptz(3)
-  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                String     @id @default(uuid()) @db.Uuid
+  email             String     @unique @db.VarChar(255)
+  passwordHash      String     @map("password_hash") @db.VarChar(255)
+  displayName       String?    @map("display_name") @db.VarChar(100)
+  avatarUrl         String?    @map("avatar_url") @db.Text
+  role              UserRole   @default(STUDENT)
+  status            UserStatus @default(ACTIVE)
+  // Set when an admin first approves a teacher application: the verified badge. SQL: TEACHER only.
+  teacherVerifiedAt DateTime?  @map("teacher_verified_at") @db.Timestamptz(3)
+  deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(3)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   sessions            Session[]
   passwordResetTokens PasswordResetToken[]
@@ -136,8 +146,30 @@ model User {
   submissions         Submission[]
   comments            Comment[]
   votes               Vote[]
+  teacherApplications TeacherApplication[]
 
   @@map("users")
+}
+
+// Each submission or resubmission is a new row; old rows stay as history.
+// evidence is a JSON array of 1–3 { key, name, kind, contentType, size } (keys in the private bucket).
+// SQL: REJECTED has a decisionReason, only PENDING has no decidedAt, one PENDING row per user (partial unique index).
+model TeacherApplication {
+  id              String                   @id @default(uuid()) @db.Uuid
+  userId          String                   @map("user_id") @db.Uuid
+  status          TeacherApplicationStatus @default(PENDING)
+  certificateName String                   @map("certificate_name") @db.VarChar(120)
+  introduction    String                   @db.Text
+  evidence        Json                     @db.JsonB
+  decisionReason  String?                  @map("decision_reason") @db.Text
+  decidedAt       DateTime?                @map("decided_at") @db.Timestamptz(3)
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@map("teacher_applications")
 }
 
 // One row per login. The refresh cookie holds a random token; only its SHA-256 hash is stored.

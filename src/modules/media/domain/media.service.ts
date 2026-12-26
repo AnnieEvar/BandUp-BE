@@ -107,10 +107,22 @@ export async function checkAvatarUrl(userId: string, url: string | null, current
   await checkPublicFile(url, `avatars/${userId}`, avatar, 'avatarUrl');
 }
 
-const speaking = {
+type PrivateRule = FileRule & { folder: string; urlSeconds: number; keySource: string };
+
+const speaking: PrivateRule = {
+  folder: 'speaking',
+  keySource: 'MD-02',
   maxSize: 3 * MB,
   urlSeconds: 15 * 60,
-  extensions: { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3' } as Record<string, string>,
+  extensions: { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3' },
+};
+
+const teacherEvidence: PrivateRule = {
+  folder: 'teacher-evidence',
+  keySource: 'TE-02',
+  maxSize: 5 * MB,
+  urlSeconds: 15 * 60,
+  extensions: { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' },
 };
 
 function getPrivateStorage() {
@@ -120,17 +132,17 @@ function getPrivateStorage() {
   return storage.privateStorage;
 }
 
-export async function createSpeakingUploads(userId: string, files: { contentType: string; size: number }[]) {
+async function createPrivateUploads(rule: PrivateRule, userId: string, files: { contentType: string }[]) {
   const store = getPrivateStorage();
-  const expiresAt = new Date(Date.now() + speaking.urlSeconds * 1000);
+  const expiresAt = new Date(Date.now() + rule.urlSeconds * 1000);
 
   return {
     files: await Promise.all(
       files.map(async ({ contentType }) => {
-        const key = `speaking/${userId}/${randomUUID()}.${speaking.extensions[contentType]}`;
+        const key = `${rule.folder}/${userId}/${randomUUID()}.${rule.extensions[contentType]}`;
         return {
           key,
-          uploadUrl: await store.createUploadUrl(key, contentType, speaking.urlSeconds),
+          uploadUrl: await store.createUploadUrl(key, contentType, rule.urlSeconds),
           method: 'PUT',
           headers: { 'Content-Type': contentType },
           expiresAt,
@@ -140,15 +152,15 @@ export async function createSpeakingUploads(userId: string, files: { contentType
   };
 }
 
-// The key must be the student's own (speaking/<userId>/...), so nobody can submit someone else's recording.
-export async function checkSpeakingAudio(userId: string, keys: { key: string; path: string }[]) {
+// The key must be the user's own (<folder>/<userId>/...), so nobody can use someone else's file.
+async function checkPrivateFiles(rule: PrivateRule, userId: string, keys: { key: string; path: string }[]) {
   const store = getPrivateStorage();
-  const extensions = Object.values(speaking.extensions).join('|');
-  const ownKey = new RegExp(`^speaking/${userId}/[0-9a-f-]{36}\\.(${extensions})$`);
+  const extensions = Object.values(rule.extensions).join('|');
+  const ownKey = new RegExp(`^${rule.folder}/${userId}/[0-9a-f-]{36}\\.(${extensions})$`);
 
   const badKeys = keys.filter(({ key }) => !ownKey.test(key));
   if (badKeys.length > 0) {
-    throw new AppError(400, 'VALIDATION_FAILED', 'Request is invalid', badKeys.map(({ path }) => ({ path, message: 'Must be a key from MD-02' })));
+    throw new AppError(400, 'VALIDATION_FAILED', 'Request is invalid', badKeys.map(({ path }) => ({ path, message: `Must be a key from ${rule.keySource}` })));
   }
 
   let files;
@@ -162,12 +174,34 @@ export async function checkSpeakingAudio(userId: string, keys: { key: string; pa
   for (const [index, file] of files.entries()) {
     const { path } = keys[index];
     if (!file) problems.push({ path, message: 'File not found in storage' });
-    else if (!speaking.extensions[file.contentType]) problems.push({ path, message: 'Wrong file type' });
-    else if (file.size > speaking.maxSize) problems.push({ path, message: 'File is larger than 3 MB' });
+    else if (!rule.extensions[file.contentType]) problems.push({ path, message: 'Wrong file type' });
+    else if (file.size > rule.maxSize) problems.push({ path, message: `File is larger than ${rule.maxSize / MB} MB` });
   }
   if (problems.length > 0) throw new AppError(422, 'MEDIA_INVALID', 'The file cannot be used', problems);
+
+  return files.filter((file) => file !== null);
+}
+
+export async function createSpeakingUploads(userId: string, files: { contentType: string }[]) {
+  return createPrivateUploads(speaking, userId, files);
+}
+
+export async function checkSpeakingAudio(userId: string, keys: { key: string; path: string }[]) {
+  await checkPrivateFiles(speaking, userId, keys);
 }
 
 export async function createListenUrl(key: string) {
   return getPrivateStorage().createDownloadUrl(key, speaking.urlSeconds);
+}
+
+export async function createEvidenceUploads(userId: string, files: { contentType: string }[]) {
+  return createPrivateUploads(teacherEvidence, userId, files);
+}
+
+export async function checkEvidenceFiles(userId: string, keys: { key: string; path: string }[]) {
+  return checkPrivateFiles(teacherEvidence, userId, keys);
+}
+
+export async function createEvidenceDownloadUrl(key: string) {
+  return getPrivateStorage().createDownloadUrl(key, teacherEvidence.urlSeconds);
 }

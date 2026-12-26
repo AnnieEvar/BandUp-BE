@@ -168,6 +168,8 @@ test('Admin routes require an active account with a current ADMIN role', async (
     deletedAt: null as Date | null,
     displayName: null,
     avatarUrl: null,
+    teacherVerifiedAt: null,
+    teacherApplications: [],
     createdAt: new Date(),
     updatedAt: new Date(),
   };

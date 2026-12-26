@@ -24,6 +24,7 @@ import {
   passwordResetBody,
   passwordResetConfirmBody,
   registerBody,
+  registerTeacherBody,
 } from './request-schemas.js';
 
 export const authRouter = Router();
@@ -31,6 +32,16 @@ export const authRouter = Router();
 authRouter.post('/register', signInLimiter, async (req, res) => {
   const { email, password } = parseInput(registerBody, req.body ?? {});
   const user = await registerUser(email, password);
+  if (user === null) {
+    throw new AppError(409, 'EMAIL_TAKEN', 'A user with this email already exists');
+  }
+
+  res.status(201).json(user);
+});
+
+authRouter.post('/register-teacher', signInLimiter, async (req, res) => {
+  const { email, password, displayName } = parseInput(registerTeacherBody, req.body ?? {});
+  const user = await registerUser(email, password, { displayName });
   if (user === null) {
     throw new AppError(409, 'EMAIL_TAKEN', 'A user with this email already exists');
   }

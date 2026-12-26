@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
 import { accessCookie, errorExample, errors, fail, message, ok } from '../../../../docs/common.js';
-import { changePasswordBody, loginBody, passwordResetBody, passwordResetConfirmBody, registerBody } from './request-schemas.js';
+import { changePasswordBody, loginBody, passwordResetBody, passwordResetConfirmBody, registerBody, registerTeacherBody } from './request-schemas.js';
 import { authUser } from './response-schemas.js';
 
-const userExample = { id: 'b2fbc8dc-014f-4a4e-87f6-4f582b883712', email: 'student@example.com', role: 'STUDENT', status: 'ACTIVE' };
+const userExample = { id: 'b2fbc8dc-014f-4a4e-87f6-4f582b883712', email: 'student@example.com', role: 'STUDENT', status: 'ACTIVE', teacherStatus: null, verified: false };
+const teacherExample = { id: '0f7e3c2a-5b1d-4c8e-9a6f-2d4b8e1c7a90', email: 'teacher@example.com', role: 'TEACHER', status: 'ACTIVE', teacherStatus: 'NONE', verified: false };
 const credentialsExample = { email: 'student@example.com', password: 'example-password' };
 const noStore = z.string().meta({ description: 'Authentication responses must not be cached.', example: 'no-store' });
 
@@ -19,6 +20,27 @@ export const authPaths: ZodOpenApiPathsObject = {
       requestBody: { required: true, content: { 'application/json': { schema: registerBody, example: credentialsExample } } },
       responses: {
         201: ok(authUser, 'Account created.', userExample),
+        400: errors.validation,
+        403: errors.origin,
+        409: fail('The normalized email is already registered (EMAIL_TAKEN).', errorExample('EMAIL_TAKEN', 'A user with this email already exists')),
+        429: errors.rateLimited,
+        500: errors.internal,
+      },
+    },
+  },
+  '/api/v1/auth/register-teacher': {
+    post: {
+      tags: ['Auth'],
+      operationId: 'registerTeacher',
+      summary: 'Register a teacher account (TE-01)',
+      description:
+        'Same as register, but creates an ACTIVE TEACHER with a display name and teacherStatus NONE. The account cannot use teacher features until an admin approves an application: log in, then upload evidence (TE-02) and apply (TE-03). One email is one account with one role.',
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: registerTeacherBody, example: { email: 'teacher@example.com', password: 'example-password', displayName: 'Cô Lan IELTS' } } },
+      },
+      responses: {
+        201: ok(authUser, 'Account created.', teacherExample),
         400: errors.validation,
         403: errors.origin,
         409: fail('The normalized email is already registered (EMAIL_TAKEN).', errorExample('EMAIL_TAKEN', 'A user with this email already exists')),

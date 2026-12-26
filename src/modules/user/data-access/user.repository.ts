@@ -4,6 +4,11 @@ import type { UserRole, UserStatus } from '../domain/dto/user-profile.dto.js';
 
 export type UserFilter = { q?: string; role?: UserRole; status?: UserStatus };
 
+const teacherSelect = {
+  teacherVerifiedAt: true,
+  teacherApplications: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true } },
+} as const;
+
 const adminUserSelect = {
   id: true,
   email: true,
@@ -12,6 +17,7 @@ const adminUserSelect = {
   role: true,
   status: true,
   createdAt: true,
+  ...teacherSelect,
 } as const;
 
 export async function findProfileById(userId: string) {
@@ -29,6 +35,7 @@ export async function findProfileById(userId: string) {
       deletedAt: true,
       createdAt: true,
       updatedAt: true,
+      ...teacherSelect,
     },
   });
 
