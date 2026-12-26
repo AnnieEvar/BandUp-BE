@@ -17,6 +17,7 @@ import { perUserLimit } from './middlewares/per-user-rate-limit.middleware.js';
 import { forumQuestionRouter, forumSectionRouter } from './modules/question-bank/entry-points/api/forum-section.routes.js';
 import { practiceAttemptRouter, practiceCatalogRouter } from './modules/practice/entry-points/api/practice.routes.js';
 import { forumRouter } from './modules/forum/entry-points/api/forum.routes.js';
+import { adminTeacherApplicationRouter, teacherApplicationRouter } from './modules/teacher/entry-points/api/teacher-application.routes.js';
 import { env } from './config/env.js';
 
 export const app = express();
@@ -57,6 +58,8 @@ app.use('/api/v1/admin/uploads', mediaRouter);
 app.use('/api/v1/admin/forum-sections', forumSectionRouter);
 app.use('/api/v1/admin/forum-questions', forumQuestionRouter);
 app.use('/api/v1/admin/users', adminUserRouter);
+app.use('/api/v1/admin/teacher-applications', adminTeacherApplicationRouter);
+app.use('/api/v1/teacher-application', authenticateAccessToken, requireRole(['TEACHER']), teacherApplicationRouter);
 app.use('/api/v1/practice', practiceCatalogRouter);
 app.use('/api/v1/practice/attempts', authenticateAccessToken, requireRole(['STUDENT']), practiceAttemptRouter);
 app.use('/api/v1/forum', forumRouter);

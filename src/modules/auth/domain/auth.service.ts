@@ -28,10 +28,12 @@ const reuseGraceMs = 30 * 1000;
 
 export type RefreshCookie = { token: string; expiresAt: Date };
 
-export async function registerUser(email: string, password: string) {
+export async function registerUser(email: string, password: string, teacher?: { displayName: string }) {
   const normalizedEmail = email.trim().toLowerCase();
   const passwordHash = await hashPassword(password);
-  const user = await createUser(normalizedEmail, passwordHash);
+  const user = teacher
+    ? await createUser(normalizedEmail, passwordHash, 'TEACHER', teacher.displayName)
+    : await createUser(normalizedEmail, passwordHash, 'STUDENT');
   if (!user) return null;
 
   return {
@@ -39,6 +41,8 @@ export async function registerUser(email: string, password: string) {
     email: user.email,
     role: user.role,
     status: user.status,
+    teacherStatus: teacher ? 'NONE' as const : null,
+    verified: false,
   };
 }
 
@@ -57,10 +61,19 @@ export async function loginUser(email: string, password: string) {
     throw new AppError(403, 'ACCOUNT_DEACTIVATED', 'This account has been deactivated');
   }
 
+  const profile = await findActiveUser(user.id);
+  if (!profile) return null;
   const refresh = await startSession(user.id);
 
   return {
-    user: { id: user.id, email: user.email, role: user.role, status: user.status },
+    user: {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      status: user.status,
+      teacherStatus: profile.teacherStatus,
+      verified: profile.verified,
+    },
     accessToken: await createAccessToken(user.id),
     refresh,
   };

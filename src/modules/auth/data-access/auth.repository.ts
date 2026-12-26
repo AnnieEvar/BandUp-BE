@@ -1,5 +1,6 @@
 import { prisma } from '../../../prisma.js';
 import { Prisma } from '../../../generated/prisma/client.js';
+import type { UserRole } from '../../user/domain/dto/user-profile.dto.js';
 
 export async function findUserByEmail(email: string) {
   const user = await prisma.user.findUnique({
@@ -19,12 +20,14 @@ export async function findUserByEmail(email: string) {
   return user;
 }
 
-export async function createUser(email: string, passwordHash: string) {
+export async function createUser(email: string, passwordHash: string, role: UserRole, displayName?: string) {
   try {
     return await prisma.user.create({
       data: {
         email,
         passwordHash,
+        role,
+        displayName,
         status: 'ACTIVE',
       },
       select: {

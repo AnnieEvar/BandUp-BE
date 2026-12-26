@@ -14,6 +14,12 @@ export const registerBody = z
   })
   .meta({ id: 'RegisterRequest', description: 'Other fields (such as role) are ignored.' });
 
+export const registerTeacherBody = registerBody
+  .extend({
+    displayName: z.string().trim().min(1).max(100).meta({ description: 'Shown next to forum posts and gradings.', example: 'Cô Lan IELTS' }),
+  })
+  .meta({ id: 'RegisterTeacherRequest', description: 'Other fields (such as role) are ignored.' });
+
 export const loginBody = z
   .object({
     email: z.string().max(255).meta({ description: 'Trimmed and lowercased for lookup.', example: 'student@example.com' }),
