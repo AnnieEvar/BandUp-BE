@@ -3,7 +3,9 @@ import { revokeUserSessions } from '../../auth/data-access/session.repository.js
 import { checkAvatarUrl } from '../../media/domain/media.service.js';
 import type { TeacherStatus, UserProfileDto, UserRole, UserStatus } from './dto/user-profile.dto.js';
 import {
+  findLearningTarget,
   findProfileById,
+  saveLearningTarget,
   findUserForAdmin,
   findUsers,
   updateProfile,
@@ -72,6 +74,53 @@ export async function changeMyProfile(
 export async function listUsers(filter: UserFilter, page: number, pageSize: number) {
   const { items, total } = await findUsers(filter, page, pageSize);
   return { items: items.map(withTeacherStatus), page, pageSize, total };
+}
+
+type TargetsInput = {
+  bands: { overall?: number | null; listening?: number | null; reading?: number | null; writing?: number | null; speaking?: number | null };
+  examDate?: string | null;
+};
+
+type StoredTarget = Awaited<ReturnType<typeof findLearningTarget>>;
+
+const band = (value: unknown) => (value === null ? null : Number(value));
+
+function targetsView(target: StoredTarget) {
+  return {
+    bands: {
+      overall: band(target?.overallBand ?? null),
+      listening: band(target?.listeningBand ?? null),
+      reading: band(target?.readingBand ?? null),
+      writing: band(target?.writingBand ?? null),
+      speaking: band(target?.speakingBand ?? null),
+    },
+    examDate: target?.examDate ? target.examDate.toISOString().slice(0, 10) : null,
+    updatedAt: target?.updatedAt ?? null,
+  };
+}
+
+function todayInVietnam() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+}
+
+export async function getLearningTargets(userId: string) {
+  return targetsView(await findLearningTarget(userId));
+}
+
+export async function changeLearningTargets(userId: string, { bands, examDate = null }: TargetsInput) {
+  if (examDate !== null && examDate < todayInVietnam()) {
+    throw new AppError(400, 'VALIDATION_FAILED', 'Request is invalid', [{ path: 'examDate', message: 'Must be today or later' }]);
+  }
+
+  const saved = await saveLearningTarget(userId, {
+    overallBand: bands.overall ?? null,
+    listeningBand: bands.listening ?? null,
+    readingBand: bands.reading ?? null,
+    writingBand: bands.writing ?? null,
+    speakingBand: bands.speaking ?? null,
+    examDate: examDate === null ? null : new Date(`${examDate}T00:00:00Z`),
+  });
+  return targetsView(saved);
 }
 
 // Admin accounts cannot be deactivated here: this also stops an admin from locking themself out.

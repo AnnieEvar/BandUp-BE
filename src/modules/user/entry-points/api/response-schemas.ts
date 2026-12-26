@@ -37,4 +37,14 @@ export const adminUser = z
   })
   .meta({ id: 'AdminUser' });
 
+const targetBand = z.number().nullable();
+
+export const learningTargets = z
+  .strictObject({
+    bands: z.strictObject({ overall: targetBand, listening: targetBand, reading: targetBand, writing: targetBand, speaking: targetBand }),
+    examDate: z.iso.date().nullable(),
+    updatedAt: timestamp.nullable().meta({ description: 'null until the first save.' }),
+  })
+  .meta({ id: 'LearningTargets' });
+
 export const adminUserPage = pageOf(adminUser, 'AdminUserPage');

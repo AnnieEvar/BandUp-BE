@@ -3,9 +3,10 @@ import { AppError } from '../../../../shared/errors/app-error.js';
 import { parseInput } from '../../../../shared/validation/parse.js';
 import { perUserLimit } from '../../../../middlewares/per-user-rate-limit.middleware.js';
 import { authenticateAccessToken } from '../../../auth/entry-points/api/authentication.middleware.js';
+import { requireRole } from '../../../auth/entry-points/api/authorization.middleware.js';
 import { createAvatarUpload } from '../../../media/domain/media.service.js';
-import { changeMyProfile, changeUserStatus, findActiveUser, listUsers } from '../../domain/user.service.js';
-import { avatarUploadBody, editProfileBody, listUsersQuery, userIdParams, userStatusBody } from './request-schemas.js';
+import { changeLearningTargets, changeMyProfile, changeUserStatus, findActiveUser, getLearningTargets, listUsers } from '../../domain/user.service.js';
+import { avatarUploadBody, editProfileBody, learningTargetsBody, listUsersQuery, userIdParams, userStatusBody } from './request-schemas.js';
 
 export const userRouter = Router();
 
@@ -36,6 +37,17 @@ userRouter.post('/me/avatar-upload', authenticateAccessToken, perUserLimit(10), 
   if (!await findActiveUser(res.locals.authUserId!)) accountGone();
 
   res.status(201).json(await createAvatarUpload(res.locals.authUserId!, contentType, size));
+});
+
+const student = [authenticateAccessToken, requireRole(['STUDENT'])];
+
+userRouter.get('/me/learning-targets', ...student, async (_req, res) => {
+  res.json(await getLearningTargets(res.locals.authUserId!));
+});
+
+userRouter.put('/me/learning-targets', ...student, perUserLimit(10), async (req, res) => {
+  const body = parseInput(learningTargetsBody, req.body);
+  res.json(await changeLearningTargets(res.locals.authUserId!, body));
 });
 
 adminUserRouter.get('/', async (req, res) => {

@@ -74,6 +74,16 @@ export async function findUserForAdmin(id: string) {
   return prisma.user.findFirst({ where: { id, deletedAt: null }, select: adminUserSelect });
 }
 
+export type TargetBands = { overallBand: number | null; listeningBand: number | null; readingBand: number | null; writingBand: number | null; speakingBand: number | null };
+
+export async function findLearningTarget(userId: string) {
+  return prisma.learningTarget.findUnique({ where: { userId } });
+}
+
+export async function saveLearningTarget(userId: string, data: TargetBands & { examDate: Date | null }) {
+  return prisma.learningTarget.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+}
+
 export async function updateUserStatus(id: string, status: UserStatus) {
   return prisma.user.update({ where: { id }, data: { status }, select: adminUserSelect });
 }
