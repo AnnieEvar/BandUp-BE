@@ -7,12 +7,14 @@ import type {
   UserStatus,
   WritingCategory,
 } from '../../../generated/prisma/enums.js';
+import { gradingSelect, type GradingRow } from './grading.repository.js';
 
 export type FeedFilter = {
   sectionId?: string;
   skill?: ForumSkill;
   part?: number;
   category?: WritingCategory;
+  graded?: boolean;
 };
 
 export type MineFilter = { sectionId?: string; skill?: ForumSkill };
@@ -51,6 +53,7 @@ export type SubmissionRow = {
     question: { id: string; questionOrder: number; content: string; imageUrl: string | null };
   }[];
   votes: { id: string }[];
+  grading: GradingRow | null;
   _count: { votes: number; comments: number };
 };
 
@@ -77,6 +80,7 @@ function submissionSelect(viewerId: string | null) {
       },
     },
     votes: { where: viewerId ? { userId: viewerId } : undefined, take: viewerId ? 1 : 0, select: { id: true } },
+    grading: { select: gradingSelect },
     _count: { select: { votes: true, comments: { where: { deletedAt: null } } } },
   } satisfies Prisma.SubmissionSelect;
 }
@@ -98,6 +102,7 @@ export async function findPublicSubmissions(
     deletedAt: null,
     sectionId: filter.sectionId,
     section: sectionWhere(filter),
+    grading: filter.graded === undefined ? undefined : filter.graded ? { isNot: null } : { is: null },
   };
   const orderBy: Prisma.SubmissionOrderByWithRelationInput[] = sort === 'top'
     ? [{ votes: { _count: 'desc' } }, { createdAt: 'desc' }, { id: 'desc' }]
@@ -183,15 +188,28 @@ export async function findSubmissionByIdempotencyKey(authorId: string, idempoten
   });
 }
 
+// Locks the submission row, then checks for a grading with a fresh read, so a grading saved
+// at the same moment is always seen. false = graded, nothing changed.
+async function lockUngraded(tx: Prisma.TransactionClient, submissionId: string) {
+  await tx.$queryRaw`SELECT id FROM submissions WHERE id = ${submissionId}::uuid FOR UPDATE`;
+  return (await tx.grading.count({ where: { submissionId } })) === 0;
+}
+
 export async function updateAnswers(submissionId: string, answers: { id: string; textContent: string; wordCount: number }[]) {
-  await prisma.$transaction([
-    ...answers.map(({ id, ...data }) => prisma.submissionAnswer.update({ where: { id }, data })),
-    prisma.submission.update({ where: { id: submissionId }, data: { editedAt: new Date() } }),
-  ]);
+  return prisma.$transaction(async (tx) => {
+    if (!await lockUngraded(tx, submissionId)) return false;
+    for (const { id, ...data } of answers) await tx.submissionAnswer.update({ where: { id }, data });
+    await tx.submission.update({ where: { id: submissionId }, data: { editedAt: new Date() } });
+    return true;
+  });
 }
 
 export async function updateSubmission(id: string, data: { visibility?: SubmissionVisibility; deletedAt?: Date }) {
-  await prisma.submission.update({ where: { id }, data });
+  return prisma.$transaction(async (tx) => {
+    if (!await lockUngraded(tx, id)) return false;
+    await tx.submission.update({ where: { id }, data });
+    return true;
+  });
 }
 
 export async function findUsedAudioKeys(keys: string[]) {

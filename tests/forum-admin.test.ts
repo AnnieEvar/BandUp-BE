@@ -44,6 +44,8 @@ if (!testDatabaseUrl) {
 
   before(async () => {
     useStorageForTests(files);
+    await prisma.grading.deleteMany();
+
     await prisma.vote.deleteMany();
     await prisma.comment.deleteMany();
     await prisma.submissionAnswer.deleteMany();

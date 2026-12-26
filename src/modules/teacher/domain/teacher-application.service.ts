@@ -1,6 +1,6 @@
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../shared/errors/app-error.js';
-import { mailer, type MailMessage } from '../../../shared/mail/mailer.js';
+import { escapeHtml, mailer, type MailMessage } from '../../../shared/mail/mailer.js';
 import { checkEvidenceFiles, createEvidenceDownloadUrl, createEvidenceUploads } from '../../media/domain/media.service.js';
 import {
   decideApplication,
@@ -150,10 +150,6 @@ export async function decide(id: string, decision: Decision) {
   }
 
   return getApplicationForAdmin(id);
-}
-
-function escapeHtml(text: string) {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 function decisionEmail(to: string, rejectionReason: string | null): MailMessage {

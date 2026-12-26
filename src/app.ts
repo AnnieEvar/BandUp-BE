@@ -4,7 +4,7 @@ import swaggerUi from 'swagger-ui-express';
 import { openapiDocument } from './docs/openapi.js';
 import { checkResponses } from './middlewares/response-check.middleware.js';
 import { authenticateAccessToken } from './modules/auth/entry-points/api/authentication.middleware.js';
-import { requireRole } from './modules/auth/entry-points/api/authorization.middleware.js';
+import { requireApprovedTeacher, requireRole } from './modules/auth/entry-points/api/authorization.middleware.js';
 import { requireTrustedOrigin } from './modules/auth/entry-points/api/csrf.middleware.js';
 import { errorHandler } from './middlewares/error-handler.middleware.js';
 import { adminUserRouter, userRouter } from './modules/user/entry-points/api/user.routes.js';
@@ -16,7 +16,7 @@ import { mediaRouter, speakingUploadRouter } from './modules/media/entry-points/
 import { perUserLimit } from './middlewares/per-user-rate-limit.middleware.js';
 import { forumQuestionRouter, forumSectionRouter } from './modules/question-bank/entry-points/api/forum-section.routes.js';
 import { practiceAttemptRouter, practiceCatalogRouter } from './modules/practice/entry-points/api/practice.routes.js';
-import { forumRouter } from './modules/forum/entry-points/api/forum.routes.js';
+import { forumRouter, teacherRouter } from './modules/forum/entry-points/api/forum.routes.js';
 import { adminTeacherApplicationRouter, teacherApplicationRouter } from './modules/teacher/entry-points/api/teacher-application.routes.js';
 import { env } from './config/env.js';
 
@@ -63,5 +63,6 @@ app.use('/api/v1/teacher-application', authenticateAccessToken, requireRole(['TE
 app.use('/api/v1/practice', practiceCatalogRouter);
 app.use('/api/v1/practice/attempts', authenticateAccessToken, requireRole(['STUDENT']), practiceAttemptRouter);
 app.use('/api/v1/forum', forumRouter);
+app.use('/api/v1/teacher', authenticateAccessToken, requireApprovedTeacher, teacherRouter);
 app.use('/api/v1/uploads/speaking', authenticateAccessToken, requireRole(['STUDENT']), perUserLimit(10), speakingUploadRouter);
 app.use(errorHandler);

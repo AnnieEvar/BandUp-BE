@@ -16,6 +16,7 @@ import {
 } from '../data-access/submission.repository.js';
 import { getVisibleSubmission, loadViewer, type Viewer } from './access.js';
 import { formatAuthor } from './author.js';
+import { formatGrading } from './grading.service.js';
 import { countWords } from './word-count.js';
 
 type WritingAnswer = { questionId: string; content: string };
@@ -40,6 +41,7 @@ function formatSubmissionBase(row: SubmissionRow) {
     commentCount: row._count.comments,
     upvotes: row._count.votes,
     myVote: row.votes.length > 0,
+    grading: row.grading ? { overallBand: Number(row.grading.overallBand), gradedAt: row.grading.createdAt } : null,
     editedAt: row.editedAt,
     createdAt: row.createdAt,
   };
@@ -61,9 +63,12 @@ async function formatSubmissionDetail(row: SubmissionRow, viewer: Viewer) {
   const isAuthor = viewer?.id === row.authorId;
   const isOpen = !isDeleted && row.section.status === 'ACTIVE';
   const isMember = viewer !== null && viewer.role !== 'ADMIN';
+  const isGraded = row.grading !== null;
+  const isApprovedTeacher = viewer?.teacherStatus === 'APPROVED';
 
   return {
     ...formatSubmissionBase(row),
+    grading: row.grading ? formatGrading(row.grading) : null,
     deleted: isDeleted,
     durationSeconds: row.durationSeconds,
     answers: isDeleted
@@ -79,11 +84,13 @@ async function formatSubmissionDetail(row: SubmissionRow, viewer: Viewer) {
           })),
         ),
     permissions: {
-      canEdit: isAuthor && isOpen && row.section.skill === 'WRITING',
-      canChangeVisibility: isAuthor && !isDeleted,
-      canDelete: isAuthor && !isDeleted,
+      canEdit: isAuthor && isOpen && row.section.skill === 'WRITING' && !isGraded,
+      canChangeVisibility: isAuthor && !isDeleted && !isGraded,
+      canDelete: isAuthor && !isDeleted && !isGraded,
       canComment: isMember && isOpen,
       canVote: isMember && !isAuthor && isOpen,
+      canGrade: isApprovedTeacher && isOpen && row.visibility === 'PUBLIC' && !isGraded,
+      canEditGrading: isOpen && row.grading !== null && row.grading.teacherId === viewer?.id,
     },
   };
 }
@@ -93,7 +100,12 @@ async function getOwnSubmissionForChange(id: string, userId: string) {
   const row = await getVisibleSubmission(id, viewer);
   if (row.authorId !== userId) throw new AppError(403, 'FORBIDDEN', 'Only the author can change this submission');
   if (row.deletedAt) throw new AppError(409, 'CONTENT_DELETED', 'The submission was deleted');
+  if (row.grading) throwLocked();
   return { row, viewer };
+}
+
+function throwLocked(): never {
+  throw new AppError(409, 'SUBMISSION_LOCKED', 'A graded submission cannot be changed');
 }
 
 function throwInvalidAnswers(message: string): never {
@@ -207,7 +219,7 @@ export async function editSubmission(id: string, userId: string, answers: Writin
   if (row.section.status !== 'ACTIVE') throw new AppError(409, 'SECTION_ARCHIVED', 'The section is archived');
   checkAnswersCoverQuestions(row.answers.map((answer) => answer.question), answers);
 
-  await updateAnswers(
+  const updated = await updateAnswers(
     id,
     answers.map((answer) => ({
       id: row.answers.find((existing) => existing.question.id === answer.questionId)!.id,
@@ -215,16 +227,17 @@ export async function editSubmission(id: string, userId: string, answers: Writin
       wordCount: countWords(answer.content),
     })),
   );
+  if (!updated) throwLocked();
   return getSubmission(id, userId);
 }
 
 export async function changeVisibility(id: string, userId: string, visibility: SubmissionVisibility) {
   await getOwnSubmissionForChange(id, userId);
-  await updateSubmission(id, { visibility });
+  if (!await updateSubmission(id, { visibility })) throwLocked();
   return getSubmission(id, userId);
 }
 
 export async function deleteSubmission(id: string, userId: string) {
   await getOwnSubmissionForChange(id, userId);
-  await updateSubmission(id, { deletedAt: new Date() });
+  if (!await updateSubmission(id, { deletedAt: new Date() })) throwLocked();
 }

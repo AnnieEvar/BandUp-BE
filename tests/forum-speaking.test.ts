@@ -54,6 +54,8 @@ if (!testDatabaseUrl) {
   });
 
   async function cleanUp() {
+    await prisma.grading.deleteMany();
+
     await prisma.vote.deleteMany();
     while ((await prisma.comment.count()) > 0) await prisma.comment.deleteMany({ where: { replies: { none: {} } } });
     await prisma.submissionAnswer.deleteMany();

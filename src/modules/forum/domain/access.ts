@@ -1,15 +1,16 @@
 import type { UserRole } from '../../../generated/prisma/enums.js';
+import type { TeacherStatus } from '../../user/domain/dto/user-profile.dto.js';
 import { AppError } from '../../../shared/errors/app-error.js';
 import { findActiveUser } from '../../user/domain/user.service.js';
 import { findCommentById } from '../data-access/comment.repository.js';
 import { findSubmissionById } from '../data-access/submission.repository.js';
 
-export type Viewer = { id: string; role: UserRole; displayName: string | null } | null;
+export type Viewer = { id: string; role: UserRole; displayName: string | null; teacherStatus: TeacherStatus | null } | null;
 
 export async function loadViewer(userId: string | undefined): Promise<Viewer> {
   if (!userId) return null;
   const user = await findActiveUser(userId);
-  return user ? { id: user.id, role: user.role, displayName: user.displayName } : null;
+  return user ? { id: user.id, role: user.role, displayName: user.displayName, teacherStatus: user.teacherStatus } : null;
 }
 
 export function canView(viewer: Viewer, submission: { authorId: string; visibility: string }) {

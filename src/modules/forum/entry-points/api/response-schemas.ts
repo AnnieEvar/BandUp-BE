@@ -55,6 +55,35 @@ const author = z
   })
   .meta({ id: 'SubmissionAuthor' });
 
+const gradingSummary = z
+  .strictObject({ overallBand: z.number(), gradedAt: timestamp })
+  .nullable()
+  .meta({ id: 'GradingSummary', description: 'null until a teacher grades it. A graded submission is locked.' });
+
+const sectionSummary = z.strictObject({ id: z.uuid(), skill, part: z.int(), category: z.string().nullable(), title: z.string() });
+
+export const grading = z
+  .strictObject({
+    id: z.uuid(),
+    skill,
+    scores: z.record(z.string(), z.int()).meta({
+      description: 'Writing: taskResponse, coherenceCohesion, lexicalResource, grammaticalRange. Speaking: fluencyCoherence, lexicalResource, grammaticalRange, pronunciation.',
+      example: { taskResponse: 7, coherenceCohesion: 6, lexicalResource: 7, grammaticalRange: 6 },
+    }),
+    overallBand: z.number().meta({ description: 'Mean of the four bands rounded to the nearest 0.5; .25 and .75 go up.', example: 6.5 }),
+    feedback: z.string(),
+    teacher: z.strictObject({
+      id: z.uuid(),
+      displayName: z.string().nullable(),
+      avatarUrl: z.string().nullable(),
+      active: z.boolean(),
+      verified: z.boolean(),
+    }),
+    createdAt: timestamp,
+    editedAt: timestamp.nullable(),
+  })
+  .meta({ id: 'Grading' });
+
 const summaryFields = {
   id: z.uuid(),
   section: sectionRef,
@@ -64,6 +93,7 @@ const summaryFields = {
   commentCount: z.int(),
   upvotes: z.int(),
   myVote: z.boolean(),
+  grading: gradingSummary,
   editedAt: timestamp.nullable(),
   createdAt: timestamp,
 };
@@ -86,6 +116,7 @@ const answer = z
 export const submissionDetail = z
   .strictObject({
     ...summaryFields,
+    grading: grading.nullable(),
     deleted: z.boolean(),
     durationSeconds: z.int(),
     answers: z.array(answer).meta({ description: 'Empty when the submission was deleted.' }),
@@ -96,10 +127,44 @@ export const submissionDetail = z
         canDelete: z.boolean(),
         canComment: z.boolean(),
         canVote: z.boolean(),
+        canGrade: z.boolean().meta({ description: 'Verified teacher, PUBLIC, not graded, section ACTIVE.' }),
+        canEditGrading: z.boolean().meta({ description: 'You graded it and the section is ACTIVE.' }),
       })
       .meta({ description: 'For showing buttons. The API still checks every rule.' }),
   })
   .meta({ id: 'SubmissionDetail' });
+
+export const gradingQueuePage = pageOf(
+  z.strictObject({
+    submissionId: z.uuid(),
+    section: sectionSummary,
+    author,
+    createdAt: timestamp,
+    waitingHours: z.int(),
+    upvotes: z.int(),
+    priority: z.int().meta({ description: 'waitingHours + 12 × min(upvotes, 5).' }),
+    wordCount: z.int().nullable().meta({ description: 'Writing only.' }),
+    recordingSeconds: z.int().nullable().meta({ description: 'Speaking only: total length of the recordings.' }),
+  }),
+  'GradingQueuePage',
+);
+
+export const myGradingPage = z
+  .strictObject({
+    items: z.array(z.strictObject({
+    submissionId: z.uuid(),
+    section: sectionSummary,
+    author,
+    overallBand: z.number(),
+    createdAt: timestamp,
+    editedAt: timestamp.nullable(),
+    })),
+    page: z.int().min(1),
+    pageSize: z.int().min(1).max(100),
+    total: z.int().min(0),
+    gradedThisWeek: z.int().meta({ description: 'Since Monday 00:00, Vietnam time.' }),
+  })
+  .meta({ id: 'MyGradingPage' });
 
 export const forumSectionPage = pageOf(forumSectionCard, 'ForumSectionCardPage');
 export const submissionPage = pageOf(submissionSummary, 'SubmissionPage');

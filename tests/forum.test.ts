@@ -59,6 +59,8 @@ if (!testDatabaseUrl) {
   }
 
   before(async () => {
+    await prisma.grading.deleteMany();
+
     await prisma.vote.deleteMany();
     await prisma.comment.deleteMany();
     await prisma.submissionAnswer.deleteMany();
@@ -82,6 +84,8 @@ if (!testDatabaseUrl) {
   });
 
   after(async () => {
+    await prisma.grading.deleteMany();
+
     await prisma.vote.deleteMany();
     await prisma.submissionAnswer.deleteMany();
     await prisma.submission.deleteMany();
