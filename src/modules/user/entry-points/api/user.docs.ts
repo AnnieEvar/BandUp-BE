@@ -1,8 +1,8 @@
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
 import { accessCookie, errorExample, errors, fail, ok } from '../../../../docs/common.js';
 import { uploadResponse } from '../../../media/entry-points/api/response-schemas.js';
-import { avatarUploadBody, editProfileBody, listUsersQuery, userIdParams, userStatusBody } from './request-schemas.js';
-import { adminUser, adminUserPage, userProfile } from './response-schemas.js';
+import { avatarUploadBody, editProfileBody, learningTargetsBody, listUsersQuery, userIdParams, userStatusBody } from './request-schemas.js';
+import { adminUser, adminUserPage, learningTargets, userProfile } from './response-schemas.js';
 
 const mediaInvalid = fail(
   'The avatar file is missing, of the wrong type or larger than 2 MB (MEDIA_INVALID).',
@@ -65,6 +65,45 @@ export const userPaths: ZodOpenApiPathsObject = {
         429: errors.rateLimited,
         500: errors.internal,
         503: fail('Storage is not configured (STORAGE_NOT_CONFIGURED).'),
+      },
+    },
+  },
+  '/api/v1/users/me/learning-targets': {
+    get: {
+      tags: ['Users'],
+      operationId: 'getLearningTargets',
+      summary: 'Read my target bands and exam date (LT-01, STUDENT)',
+      description: 'Before the first save every field is null. Rules: docs/specs/learning-targets.md.',
+      security: accessCookie,
+      responses: {
+        200: ok(learningTargets, 'Current targets.'),
+        401: errors.unauthenticated,
+        403: fail('Not a STUDENT (FORBIDDEN).'),
+        500: errors.internal,
+      },
+    },
+    put: {
+      tags: ['Users'],
+      operationId: 'changeLearningTargets',
+      summary: 'Set my target bands and exam date (LT-02, STUDENT)',
+      description: 'Replaces every target. The exam date cannot be before today (Vietnam time); a saved date that has passed is still returned.',
+      security: accessCookie,
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: learningTargetsBody,
+            example: { bands: { overall: 7, listening: 7.5, reading: 7.5, writing: 6.5, speaking: 6.5 }, examDate: '2027-03-20' },
+          },
+        },
+      },
+      responses: {
+        200: ok(learningTargets, 'Saved targets.'),
+        400: errors.validation,
+        401: errors.unauthenticated,
+        403: fail('Not a STUDENT (FORBIDDEN), or ORIGIN_NOT_ALLOWED.'),
+        429: errors.rateLimited,
+        500: errors.internal,
       },
     },
   },

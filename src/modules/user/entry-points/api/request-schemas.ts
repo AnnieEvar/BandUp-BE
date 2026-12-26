@@ -22,6 +22,15 @@ export const avatarUploadBody = z
   })
   .meta({ id: 'AvatarUploadRequest' });
 
+const targetBand = z.number().min(0).max(9).multipleOf(0.5).nullable().optional().meta({ description: '0–9 in steps of 0.5; null or missing = not set.' });
+
+export const learningTargetsBody = z
+  .strictObject({
+    bands: z.strictObject({ overall: targetBand, listening: targetBand, reading: targetBand, writing: targetBand, speaking: targetBand }),
+    examDate: z.iso.date().nullable().optional().meta({ description: 'YYYY-MM-DD, today or later (Vietnam time); null or missing = not set.' }),
+  })
+  .meta({ id: 'LearningTargetsRequest', description: 'Replaces every target: a field sent as null or left out is cleared.' });
+
 export const userIdParams = z.object({ userId: z.uuid().meta({ description: 'User UUID.' }) });
 
 export const listUsersQuery = z.strictObject({

@@ -148,8 +148,25 @@ model User {
   votes               Vote[]
   teacherApplications TeacherApplication[]
   gradings            Grading[]
+  learningTarget      LearningTarget?
 
   @@map("users")
+}
+
+// A student's target bands and planned exam date; no row until they set one. SQL: bands 0–9 in steps of 0.5.
+model LearningTarget {
+  userId        String    @id @map("user_id") @db.Uuid
+  overallBand   Decimal?  @map("overall_band") @db.Decimal(2, 1)
+  listeningBand Decimal?  @map("listening_band") @db.Decimal(2, 1)
+  readingBand   Decimal?  @map("reading_band") @db.Decimal(2, 1)
+  writingBand   Decimal?  @map("writing_band") @db.Decimal(2, 1)
+  speakingBand  Decimal?  @map("speaking_band") @db.Decimal(2, 1)
+  examDate      DateTime? @map("exam_date") @db.Date
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("learning_targets")
 }
 
 // Each submission or resubmission is a new row; old rows stay as history.
